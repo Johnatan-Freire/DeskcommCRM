@@ -17,8 +17,15 @@ import type pg from 'pg';
 
 import { lerFraseDoAvisoConfigurada } from '@/lib/escalacao/frase-do-aviso-configurada';
 
-import { lerJanelaDeAtendimento, type JanelaDeAtendimento } from './janela-de-atendimento';
-import { lerTextoDoAvisoForaDoHorario } from './aviso-fora-do-horario';
+import {
+  lerFechadoEmFeriadoNacional,
+  lerJanelaDeAtendimento,
+  type JanelaDeAtendimento,
+} from './janela-de-atendimento';
+import {
+  lerTextoDoAvisoDeFeriadoForaDoHorario,
+  lerTextoDoAvisoForaDoHorario,
+} from './aviso-fora-do-horario';
 import { lerFiltroDePalavraChave } from './palavra-chave-do-gatilho';
 
 export interface PublishedAgentConfig {
@@ -147,6 +154,19 @@ export interface PublishedAgentConfig {
    * aviso de passagem inválido não pode virar silêncio.
    */
   fraseDoAviso?: string | null;
+  /**
+   * Texto do aviso de FERIADO NACIONAL (#3877), da chave irmã
+   * `filters.business_hours.notice_feriado`. `null` = não configurado, e o
+   * feriado sai com o `notice` de sempre. Opcional pela mesma razão acima.
+   */
+  avisoDeFeriadoForaDoHorario?: string | null;
+  /**
+   * "Não atender em feriado nacional" (#3877, doc 316 A), da chave irmã
+   * `filters.business_hours.fechado_em_feriado_nacional`. Ligada, o feriado
+   * nacional conta como dia FECHADO da janela: sai o aviso e o turno espera o
+   * próximo dia útil. Opcional pela mesma razão acima; ausente = desligada.
+   */
+  naoAtenderEmFeriadoNacional?: boolean;
   /** criadores (p/ mint do token efêmero de audit — padrão do runtime nativo). */
   versionCreatedBy: string | null;
   agentCreatedBy: string | null;
@@ -313,6 +333,9 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // #3725: `null` = sem frase própria, sai o padrão do produto. A leitura
     // valida tamanho e conteúdo (ver `frase-do-aviso-configurada.ts`).
     fraseDoAviso: lerFraseDoAvisoConfigurada(r.config),
+    avisoDeFeriadoForaDoHorario: lerTextoDoAvisoDeFeriadoForaDoHorario(r.trigger_config),
+    // `=== true` lá dentro: ausente/outro tipo é DESLIGADA (feriado = dia comum).
+    naoAtenderEmFeriadoNacional: lerFechadoEmFeriadoNacional(r.trigger_config),
     // Leitura defensiva: regex torta/valor vazio ⇒ `null` (sem filtro ⇒ entra em tudo),
     // nunca uma mordaça acidental (#2679).
     filtroDePalavraChave: lerFiltroDePalavraChave(r.trigger_config),
