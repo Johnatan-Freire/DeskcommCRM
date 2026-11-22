@@ -49,6 +49,8 @@ interface FormState {
   atraso_maximo_ms: string;
   daily_message_limit: string;
   allow_sunday: boolean;
+  /** Teto do dia só na abordagem (#3851). Default desligado = régua de sempre. */
+  teto_so_abordagem: boolean;
   timezone: string;
   /** `yyyy-mm-dd` do input date; '' = não declarado (o motor trata como idade 0). */
   numero_em_uso_desde: string;
@@ -73,6 +75,7 @@ function fromItem(item: PacingKnobsItem): FormState {
         ? String(item.channel_session.daily_message_limit)
         : "",
     allow_sunday: o?.allow_sunday ?? item.defaults.allowSunday,
+    teto_so_abordagem: o?.teto_so_abordagem ?? item.defaults.tetoSoAbordagem,
     timezone: o?.timezone ?? "",
     numero_em_uso_desde: item.warmup.number_activated_at
       ? item.warmup.number_activated_at.slice(0, 10)
@@ -165,6 +168,13 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
         // escolha permanente — foi assim que uma instalação ficou muda todo
         // domingo. Ver `valorDeOverride`.
         allow_sunday: valorDeOverride(form.allow_sunday, item.defaults.allowSunday),
+        // Mesma regra do domingo: só grava override quando o Switch DIVERGE do
+        // default. Salvar a ficha por outro motivo não pode congelar a régua de
+        // hoje como escolha permanente de amanhã.
+        teto_so_abordagem: valorDeOverride(
+          form.teto_so_abordagem,
+          item.defaults.tetoSoAbordagem,
+        ),
         timezone: form.timezone.trim() === "" ? null : form.timezone.trim(),
         ...(form.daily_message_limit.trim() !== ""
           ? { daily_message_limit: Math.round(Number(form.daily_message_limit)) }
@@ -331,6 +341,23 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
               id="allow-sunday"
               checked={form.allow_sunday}
               onCheckedChange={(v) => set({ allow_sunday: v })}
+              disabled={!canWrite}
+            />
+          </fieldset>
+
+          <fieldset className="flex items-center justify-between gap-4">
+            <div>
+              <Label htmlFor="teto-so-abordagem">{t("Teto do dia só na abordagem")}</Label>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Ligado: o teto diário conta apenas a primeira mensagem a uma pessoa nova. Responder quem escreveu e retomar quem já foi abordado continua respeitando o intervalo e a janela, mas não gasta nem espera o teto.",
+                )}
+              </p>
+            </div>
+            <Switch
+              id="teto-so-abordagem"
+              checked={form.teto_so_abordagem}
+              onCheckedChange={(v) => set({ teto_so_abordagem: v })}
               disabled={!canWrite}
             />
           </fieldset>
