@@ -245,6 +245,7 @@ export function ConversationList({
             conversation={c}
             isSelected={c.id === selectedId}
             onSelect={onSelect}
+            termoDaBusca={filters.search ?? ""}
             queuePosition={isQueue ? i + 1 : undefined}
             mostrarCanal={maisDeUmCanal}
             mostrarAtendente={mostrarAtendente}
