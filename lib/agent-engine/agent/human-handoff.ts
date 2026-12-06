@@ -429,6 +429,35 @@ export async function performHumanHandoff(
     });
   }
 
+  // A DISTRIBUIÇÃO — upstream #5684 (porte do #5737).
+  //
+  // A passagem que NÃO nasce de mensagem do cliente não acordava a distribuição:
+  // o pedido de roteamento só nascia na entrada da conversa, na reabertura e na
+  // saída do dono. Uma conversa que a fila tinha largado (o caso esperava o
+  // cliente, ou o número estava em manual) continuava parada depois que a IA a
+  // passava para uma pessoa.
+  //
+  // A porta é a de sempre: `fn_request_channel_routing`, por dentro de
+  // `fn_pedir_roteamento_da_conversa`, que aplica a MESMA régua do worker
+  // (número que distribui sozinho) e pula conversa com dono.
+  //
+  // Falhar aqui não derruba a passagem: `force_human` já está gravado e a
+  // Central já tem o aviso. O erro vira log.
+  try {
+    await guardServiceEffect();
+    const distribuiu = await db.query<{ pediu: boolean }>(
+      'select public.fn_pedir_roteamento_da_conversa($1, $2) as pediu',
+      [ids.tenantId, ids.conversationId],
+    );
+    if (distribuiu.rows[0]?.pediu === true) {
+      opts.log.info('handoff: conversa devolvida à distribuição do número');
+    }
+  } catch (err) {
+    opts.log.warn('handoff: pedido de distribuição não nasceu', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+    });
+  }
+
   // PII fora do log — e agora de verdade. A linha anterior logava `opts.reason`,
   // que no caminho do caso escalado É O TEXTO QUE O ATENDENTE ESCREVEU sobre o
   // cliente: o comentário "PII fora do log" já era falso quando foi escrito. O
