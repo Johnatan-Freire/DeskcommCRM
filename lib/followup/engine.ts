@@ -35,6 +35,7 @@ import {
   repeatTakenFromEvents,
   repeatTotalFromEvents,
   resolveWaitPhase,
+  inboundEContinuacaoDaClassificacao,
   selectEdge,
   ultimoDesfechoDe,
   type EnrollmentEventRef,
@@ -677,6 +678,7 @@ async function processEnrollment(
 
   let waitElapsed: boolean | undefined;
   let wokeEarly: boolean | undefined;
+  let continuacaoDaClassificacao: boolean | undefined;
   let actionEnqueued: boolean | undefined;
   let actionRecheckCount: number | undefined;
   let actionCompleted: boolean | undefined;
@@ -728,6 +730,15 @@ async function processEnrollment(
     if (node.type === "ai_classify" || node.type === "match_reply" || node.type === "wait") {
       const wakeKey = `${node.id}:${enrollment.steps_taken}:wake`;
       wokeEarly = events.some((e) => e.node_id === node.id && e.idempotency_key === wakeKey);
+    }
+    // #5752 × #5759 — na PRIMEIRA passada do `wait` o wake pode ser a mensagem
+    // que a classificação ainda estava aplicando (não corta) ou a resposta ao
+    // envio que veio antes da espera (corta). Quem separa é o evento do passo
+    // anterior, que já está na trilha. Vale para qualquer wake do `wait` (o
+    // tick do cron e o de `aplicarTextoNosFollowups`), inclusive o derivado do
+    // texto inline logo abaixo.
+    if (node.type === "wait") {
+      continuacaoDaClassificacao = inboundEContinuacaoDaClassificacao(events, enrollment.steps_taken);
     }
     if (node.type === "action") {
       // Turno descartado (inscrição pausada, ou interrompido por quem assumiu):
@@ -784,6 +795,7 @@ async function processEnrollment(
     clock,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
