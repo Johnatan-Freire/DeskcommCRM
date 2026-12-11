@@ -1265,7 +1265,7 @@ export const DICIONARIO: Traducoes = {
   "Buscar por nome, telefone ou texto das mensagens…": {
     es: "Buscar por nombre, teléfono o texto de los mensajes…",
   },
-  "Encontrado numa mensagem anterior": { es: "Encontrado en un mensaje anterior" },
+  "Em mensagem anterior": { es: "En un mensaje anterior" },
   "Buscar mensagens…": { es: "Buscar mensajes…" },
   "Todos os números": { es: "Todos los números" },
   "Todas as tags": { es: "Todas las etiquetas" },
