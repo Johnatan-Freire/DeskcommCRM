@@ -1265,7 +1265,7 @@ export const DICIONARIO: Traducoes = {
   "Buscar por nome, telefone ou texto das mensagens…": {
     es: "Buscar por nombre, teléfono o texto de los mensajes…",
   },
-  "Encontrado numa mensagem anterior": { es: "Encontrado en un mensaje anterior" },
+  "Em mensagem anterior": { es: "En un mensaje anterior" },
   "Buscar mensagens…": { es: "Buscar mensajes…" },
   "Todos os números": { es: "Todos los números" },
   "Todas as tags": { es: "Todas las etiquetas" },
@@ -8874,6 +8874,9 @@ export const DICIONARIO: Traducoes = {
   "O que ele consulta antes de responder": { es: "Qué consulta antes de responder" },
   "Marque o material do seu negócio que este assistente pode ler. Ele procura ali antes de responder, em vez de improvisar — e cita de onde tirou.": { es: "Marca el material de tu negocio que este asistente puede leer. Lo busca ahí antes de responder, en vez de improvisar, y cita de dónde sacó la información." },
   "Você ainda não cadastrou nenhum material.": { es: "Todavía no registraste ningún material." },
+  "Consultar a base sempre antes de responder": { es: "Consultar la base siempre antes de responder" },
+  "Consulta obrigatória salva — vale a partir da próxima mensagem.": { es: "Consulta obligatoria guardada: vale desde el próximo mensaje." },
+  "Ligado, ele consulta a base com a mensagem do cliente antes de escrever, em todo turno, e responde com os trechos encontrados. Se a consulta não achar nada, ele avisa que vai confirmar o que não estiver escrito. Custa uma busca por mensagem.": { es: "Activado, consulta la base con el mensaje del cliente antes de escribir, en cada turno, y responde con los fragmentos encontrados. Si la consulta no encuentra nada, avisa que va a confirmar lo que no esté escrito. Cuesta una búsqueda por mensaje." },
   "Comece pelo que ele mais vai precisar": { es: "Empieza por lo que más va a necesitar" },
   "— as perguntas que se repetem, e a política que você mais explica.": { es: "— las preguntas que se repiten y la política que más explicas." },
   "ainda não preparado": { es: "todavía sin preparar" },
@@ -12402,6 +12405,8 @@ export const DICIONARIO: Traducoes = {
   "O cliente NÃO foi avisado": { es: "El cliente NO fue avisado" },
   "ele está esperando sem saber.": { es: "está esperando sin saberlo." },
   "motivo desconhecido": { es: "motivo desconocido" },
+  "O cliente não escreve há mais de um dia":
+    { es: "El cliente no escribe desde hace más de un día" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.

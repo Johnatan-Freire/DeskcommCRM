@@ -34,9 +34,13 @@ import { useT } from "@/hooks/i18n/useT";
  */
 import * as React from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 
+import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { apiClient } from "@/lib/api/client";
+import { lerConsultaObrigatoria } from "@/lib/agent-engine/agent/regra-da-consulta-obrigatoria";
 
 export interface MaterialDoAcervo {
   id: string;
@@ -59,11 +63,58 @@ interface Props {
   value: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
+  /**
+   * `ai_agents.config.consultar_base_sempre` como está no banco (upstream
+   * #4358/#5727). A MESMA leitura do motor (`lerConsultaObrigatoria`): só o
+   * literal `true` liga.
+   */
+  consultaObrigatoriaInicial?: unknown;
+  /**
+   * Id do agente. A chave mora em `config` do AGENTE, não da versão, então ela
+   * grava por PATCH imediato (como o limiar de sentimento). Ausente = agente
+   * novo, ainda sem config para gravar: a opção não aparece.
+   */
+  agentId?: string;
 }
 
-export function BasesDoAgente({ materiais, value, onChange, disabled = false }: Props) {
+export function BasesDoAgente({
+  materiais,
+  value,
+  onChange,
+  disabled = false,
+  consultaObrigatoriaInicial,
+  agentId,
+}: Props) {
   const t = useT();
   const marcados = new Set(value);
+  const [consultaObrigatoria, setConsultaObrigatoria] = React.useState<boolean>(() =>
+    lerConsultaObrigatoria({ consultar_base_sempre: consultaObrigatoriaInicial }),
+  );
+  const [salvandoConsulta, setSalvandoConsulta] = React.useState(false);
+
+  /**
+   * Liga/desliga a consulta obrigatória (#4358, saída 3) e grava no config do
+   * agente pelo MESMO PATCH das outras guardas. Otimista: a caixa responde na
+   * hora; se o PATCH falhar, volta ao valor gravado — a tela nunca fica dizendo
+   * uma garantia que o banco não tem.
+   */
+  async function alternarConsultaObrigatoria(ligar: boolean): Promise<void> {
+    if (ligar === consultaObrigatoria || !agentId) return;
+    const anterior = consultaObrigatoria;
+    setConsultaObrigatoria(ligar);
+    setSalvandoConsulta(true);
+    try {
+      await apiClient.patch(`/api/v1/ai/agents/${agentId}`, {
+        config: { consultar_base_sempre: ligar },
+      });
+      toast.success(t("Consulta obrigatória salva — vale a partir da próxima mensagem."));
+    } catch (err) {
+      setConsultaObrigatoria(anterior);
+      showApiError(err);
+    } finally {
+      setSalvandoConsulta(false);
+    }
+  }
 
   function alternar(id: string, marcado: boolean): void {
     const proximo = new Set(marcados);
@@ -154,6 +205,33 @@ export function BasesDoAgente({ materiais, value, onChange, disabled = false }: 
           ))}
         </div>
       )}
+
+      {/* #4358 (upstream #5727), saída 3: a chave que OBRIGA a consulta. Só para
+          agente já salvo (há config para gravar). O fork não tem o modo
+          `leitura_direta`, então não há o caso "não há busca a forçar". */}
+      {agentId ? (
+        <div className="space-y-1 border-t border-border pt-3">
+          <div className="flex items-start gap-2">
+            <input
+              id="consultar_base_sempre"
+              data-testid="consulta-obrigatoria"
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded-md border-border accent-primary"
+              checked={consultaObrigatoria}
+              onChange={(e) => void alternarConsultaObrigatoria(e.target.checked)}
+              disabled={disabled || salvandoConsulta}
+            />
+            <Label htmlFor="consultar_base_sempre" className="text-sm font-normal">
+              {t("Consultar a base sempre antes de responder")}
+            </Label>
+          </div>
+          <p data-testid="consulta-obrigatoria-explicacao" className="text-xs text-muted-foreground">
+            {t(
+              "Ligado, ele consulta a base com a mensagem do cliente antes de escrever, em todo turno, e responde com os trechos encontrados. Se a consulta não achar nada, ele avisa que vai confirmar o que não estiver escrito. Custa uma busca por mensagem.",
+            )}
+          </p>
+        </div>
+      ) : null}
 
       {value.length === 0 && visiveis.length > 0 ? (
         <p data-testid="agente-sem-base-marcada" className="text-xs text-muted-foreground">

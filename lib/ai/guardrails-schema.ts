@@ -164,6 +164,21 @@ export const agentConfigSchema = z.object({
    * a leitura recusaria em silêncio.
    */
   aviso_de_handoff: z.string().max(TETO_DA_FRASE_DO_AVISO).nullable().optional(),
+  /**
+   * OBRIGA a consulta à base antes de responder (upstream #4358/#5727, saída 3):
+   *
+   *  - `false` (default) = comportamento de sempre: a ferramenta
+   *    `search_knowledge` está no turno e quem decide chamá-la é o modelo;
+   *  - `true` = o CÓDIGO consulta a base com a última mensagem do cliente antes
+   *    de a chamada de modelo sair, e os trechos entram no sufixo do turno
+   *    (`lib/agent-engine/agent/consulta-obrigatoria.ts`).
+   *
+   * O default é `false` de propósito: a chave custa uma busca (embedding) por
+   * turno, então não se liga por migration — se liga por agente, na tela.
+   * Espelhada em `regra-da-consulta-obrigatoria.ts` (`lerConsultaObrigatoria`),
+   * a MESMA leitura que o turno e a tela fazem.
+   */
+  consultar_base_sempre: z.boolean().default(false),
 });
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 
@@ -177,6 +192,7 @@ export const AGENT_CONFIG_DEFAULTS: AgentConfig = {
   voice_speed: 0.85,
   voice_model: "gpt-realtime",
   aceita_comandos_celular: false,
+  consultar_base_sempre: false,
   sentiment_threshold: DEFAULT_SENTIMENT_THRESHOLD,
 };
 
@@ -205,6 +221,9 @@ export const agentConfigPatchSchema = agentConfigSchema
     // Sem `.default()`, senão um PATCH de outra chave reescrevia o limiar de
     // todo agente que nunca o configurou — o mesmo defeito de #1631.
     sentiment_threshold: cfg.sentiment_threshold.removeDefault(),
+    // Mesma regra (#4358): sem `.default()`, um PATCH de outra chave religaria
+    // (ou desligaria) a consulta obrigatória de quem nunca a escolheu.
+    consultar_base_sempre: cfg.consultar_base_sempre.removeDefault(),
   })
   .partial();
 

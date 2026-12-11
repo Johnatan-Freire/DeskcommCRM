@@ -103,6 +103,13 @@ export interface PublishedAgentConfig {
   ragTopK: number;
   ragSimilarityThreshold: number;
   /**
+   * O `ai_agents.config` CRU (upstream #4358/#5727). O turno lê dele a chave
+   * `consultar_base_sempre` (`lerConsultaObrigatoria`). Opcional porque nasce
+   * depois das fixtures que montam este tipo à mão; ausente = desligado, o lado
+   * seguro.
+   */
+  config?: Record<string, unknown> | null;
+  /**
    * O papel OPERADOR está ligado nesta versão (spec 16 §3.2)?
    *
    * Default do banco é FALSE: um papel que gasta uma chamada de modelo por turno
@@ -315,6 +322,9 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     activeKbVersionId: r.active_kb_version_id,
     ragTopK,
     ragSimilarityThreshold,
+    // #4358: o turno lê `consultar_base_sempre` daqui. Copiar o jsonb cru
+    // (nunca a referência da linha) deixa a decisão em `consulta-obrigatoria.ts`.
+    config: r.config ? { ...r.config } : null,
     // `?? false` cobre o clone que ainda não aplicou a 0111: coluna ausente vem
     // como null/undefined, e a direção segura é o papel DESLIGADO — nunca gastar
     // modelo por causa de um schema desatualizado.

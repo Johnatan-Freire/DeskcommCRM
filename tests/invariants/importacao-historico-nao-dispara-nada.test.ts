@@ -130,6 +130,11 @@ describe("inventário: quem reage a uma linha nova", () => {
         "conversations.trg_reply_conversation_revision",
         "conversations.trg_routing_assignment_changed",
         "conversations.trg_service_reopened_routing",
+        // 9660 (porte do upstream #5737): AFTER UPDATE OF status, só quando a
+        // conversa passa a `closed` e TINHA dono — pede roteamento das sem dono
+        // do número. A importação cria a conversa já fechada por INSERT e não
+        // faz UPDATE em conversa existente, então nem dispara.
+        "conversations.trg_routing_vaga_liberada",
         "conversations.trg_service_stamp_status",
         // 0645 (#2739, auditado no merge com a integração upstream): BEFORE
         // INSERT/UPDATE de contact_id. Só copia `force_human OR is_blocked` do

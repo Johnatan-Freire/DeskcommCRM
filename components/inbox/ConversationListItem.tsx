@@ -474,7 +474,7 @@ export function ConversationListItem({
         {conversation.busca_em_mensagem?.trecho ? (
           <>
             <span className="mt-0.5 block truncate text-[11px] font-medium text-accent">
-              {t("Encontrado numa mensagem anterior")}:
+              {t("Em mensagem anterior")}:
             </span>
             <p
               data-testid={`trecho-da-busca-${conversation.id}`}

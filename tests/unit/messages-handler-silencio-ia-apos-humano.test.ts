@@ -56,6 +56,11 @@ function conversationRow(botSilencedUntil: string | null): Row {
     is_group: false,
     group_chat_id: null,
     bot_silenced_until: botSilencedUntil,
+    // Quem falou por último foi o CLIENTE (#4797): é a precondição do aviso de
+    // passagem, e é o caso que estes testes encenam — o cliente escreveu, o
+    // atendente/IA respondeu por cima, e o aviso ainda faz sentido.
+    last_inbound_at: new Date().toISOString(),
+    last_outbound_at: new Date(Date.now() - 60_000).toISOString(),
     contacts: { phone_number: '+5531999998888', wa_identity: null, is_blocked: false },
     channel_sessions: { provider: 'waha', waha_session_name: 'default', status: 'WORKING' },
   };
@@ -116,12 +121,24 @@ function makeSupabase(botSilencedUntil: string | null, snapshot?: () => Record<s
             // devolve o acumulado: os `eq` da consulta real filtram por
             // organização/conversa/direção/via, e aqui tudo que foi inserido é
             // desta conversa e saiu como 'ai'.
+            // `in` filtra de verdade (#4804): a guarda 3 do aviso pergunta pela
+            // última fala de GENTE (`sent_via in (user, crm, external_device)`),
+            // e devolver as respostas da IA ali faria o dublê responder "uma
+            // pessoa já respondeu" — a regra nova barraria por engano do dublê.
+            let filtro: ((m: Row) => boolean) | null = null;
             const cadeia: Record<string, unknown> = {
               eq: () => cadeia,
+              in: (coluna: string, valores: unknown[]) => {
+                filtro = (m) => valores.includes(m[coluna]);
+                return cadeia;
+              },
               order: () => cadeia,
               limit: () => cadeia,
               then: (resolve: (v: unknown) => unknown) =>
-                Promise.resolve({ data: [...mensagensInseridas], error: null }).then(resolve),
+                Promise.resolve({
+                  data: mensagensInseridas.filter((m) => (filtro ? filtro(m) : true)),
+                  error: null,
+                }).then(resolve),
             };
             return cadeia;
           },
