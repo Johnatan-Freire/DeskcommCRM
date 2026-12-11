@@ -13,11 +13,15 @@
  * - recusado duas vezes: sobe o mesmo erro de antes, e a fila re-tenta como sempre;
  * - falha do fornecedor não é recusa: sobe na hora, sem 2ª chamada;
  * - a correção nomeia os campos que não existem e lista os certos, tirados do schema;
- * - o `.strict()` da declaração continua valendo — a correção não apaga campo.
+ * - o `.strict()` da declaração continua valendo — a correção não apaga campo;
+ * - 1ª resposta vazia (ou só espaços): a correção vai SEM o turno `assistant` — a
+ *   Anthropic recusa bloco de texto vazio com 400, e o 400 não é recusa (#5781).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { generateText } from "ai";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -149,4 +153,29 @@ describe("o fechamento do turno corrige antes de repetir o turno", () => {
     expect(r.content.declaracao?.promessas).toEqual(corrigido.declaracao.promessas);
   });
 
+});
+
+/**
+ * #5781 (relatado por @TOSTES-LAB): a 1ª resposta do fechamento às vezes volta
+ * VAZIA. A correção reenviava `''` como turno `assistant`, a Anthropic devolvia 400
+ * ("text content blocks must be non-empty") e o 400, que não é recusa, subia na
+ * hora — sem correção. Resposta vazia não tem o que mostrar ao modelo:
+ * a correção vai sozinha, depois da instrução de fechamento (dois `user` seguidos).
+ */
+describe("1ª resposta vazia: a correção vai sem o turno do assistente (#5781)", () => {
+  it.each([
+    ["vazia", ""],
+    ["só espaços", "  \n\t "],
+  ])("⭐ %s: a 2ª chamada leva só a correção — nenhuma mensagem sem texto — e o conteúdo corrigido vale", async (_nome, vazio) => {
+    const m = modelo(vazio, VALIDO);
+    const r = await fecharOTurno({ pedir: m.pedir });
+
+    expect(m.pedir).toHaveBeenCalledTimes(2);
+    expect(m.chamadas[1]).toHaveLength(1);
+    expect(m.chamadas[1]![0]!.role).toBe("user");
+    expect(m.chamadas[1]![0]!.content).toContain("O JSON do fechamento foi recusado");
+    for (const msg of m.chamadas[1]!) expect(msg.content.trim()).not.toBe("");
+    expect(r.corrigido).toBe(true);
+    expect(r.resposta.callId).toBe("call-2");
+  });
 });
