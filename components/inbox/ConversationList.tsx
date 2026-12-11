@@ -51,6 +51,8 @@ interface Props {
    * controle: o leitor veria um botão que só devolve 403.
    */
   podeMarcarExemplo?: boolean;
+  /** Botão direito na linha. Ver `ConversationListItem`. */
+  onMarcarLeitura?: (id: string, naoLida: boolean) => void;
 }
 
 export function ConversationList({
@@ -65,6 +67,7 @@ export function ConversationList({
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
   podeMarcarExemplo = false,
+  onMarcarLeitura,
 }: Props) {
   const t = useT();
   // Só mostra POR ONDE a conversa entrou quando há mais de um número. Com um
@@ -254,6 +257,7 @@ export function ConversationList({
             selecionado={selecionados?.has(c.id)}
             onAlternarSelecao={onAlternarSelecao}
             onAlternarExemplo={podeMarcarExemplo ? alternarExemplo : undefined}
+            onMarcarLeitura={onMarcarLeitura}
           />
         ))}
         {q.hasNextPage && (

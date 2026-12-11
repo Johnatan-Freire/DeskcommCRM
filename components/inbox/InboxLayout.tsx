@@ -573,6 +573,15 @@ export function InboxLayout({
     }
   }, [selectedId, searchParams, pathname, conversasDaLista, filters.search]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
+  const marcarLeitura = useCallback(
+    (id: string, naoLida: boolean) => {
+      // A conversa aberta é marcada como lida sozinha (`useMarkAsRead`): sem
+      // fechá-la, o "não lida" duraria um segundo e meio.
+      if (naoLida && id === selectedId) handleSelect(null);
+      lote.mutate({ ids: [id], action: naoLida ? "mark-unread" : "mark-read" });
+    },
+    [lote, selectedId, handleSelect],
+  );
   const handleFocusReply = useCallback(() => composerRef.current?.focus(), []);
   const handleClaim = useCallback(() => {
     if (!selectedConversation) return;
@@ -929,6 +938,7 @@ export function InboxLayout({
                 : undefined
             }
             podeMarcarExemplo={podeMarcarExemplo}
+            onMarcarLeitura={podeAgirEmLote ? marcarLeitura : undefined}
           />
         </div>
       </div>
