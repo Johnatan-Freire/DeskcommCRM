@@ -1473,6 +1473,10 @@ export function AgentForm(props: Props) {
             value={form.knowledge_source_ids}
             onChange={(ids) => patch({ knowledge_source_ids: ids })}
             disabled={disabled}
+            agentId={props.mode === "edit" ? props.agent.id : undefined}
+            consultaObrigatoriaInicial={
+              props.mode === "edit" ? (props.agent.config ?? {}).consultar_base_sempre : undefined
+            }
           />
 
           {/* Triggers */}

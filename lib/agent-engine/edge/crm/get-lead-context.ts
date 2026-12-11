@@ -16,7 +16,7 @@ import type { CrmEdgeConfig } from './mcp-client';
 import { deriveLgpdFromContact, type LgpdInput } from '../../guardrails/lgpd/legal-basis';
 import { isoLocalComOffset } from '@/lib/tempo/agora';
 import { nomeDoContato } from '@/lib/contacts/rotulo-do-contato';
-import { frameMediaBody } from './moldura-de-midia';
+import { frameMediaBody, INICIO_DA_MOLDURA_DE_MIDIA } from './moldura-de-midia';
 
 /**
  * Heurística conservadora de contagem: ~3,5 chars/token para pt-br (BPE real fica
@@ -411,6 +411,25 @@ function fitToBudget(
 // da passagem precisa ler a mesma moldura de volta). Reexportado aqui porque é
 // por este módulo que o motor e os testes sempre a importaram.
 export { frameMediaBody };
+
+/**
+ * O que o CLIENTE digitou na última mensagem dele, e nada que o sistema compôs
+ * em volta — `''` quando ela é mídia (porte do upstream, usado pela consulta
+ * obrigatória à base, #4358/#5727).
+ *
+ * O `body` de uma mídia no contexto é COMPOSTO (`frameMediaBody`): transcrição,
+ * descrição da imagem ou texto do PDF, e a moldura de instrução do agente. A
+ * moldura é conferida além do `type` porque o derivado sobrevive à mídia
+ * apagada (a anonimização zera a mídia, não ele).
+ *
+ * Diferença do upstream: o fork não tem a citação da bolha (#2474) no corpo, então
+ * não há o que tirar antes de conferir a moldura.
+ */
+export function textoDoClienteNaUltimaMensagem(messages: readonly LeadContextMessage[]): string {
+  const ultima = messages.findLast((m) => m.direction === 'inbound');
+  if (!ultima || ultima.type !== undefined) return '';
+  return ultima.body.startsWith(INICIO_DA_MOLDURA_DE_MIDIA) ? '' : ultima.body;
+}
 
 /** @internal exposto p/ teste — não usar fora de testes. */
 export const __test_fitToBudget = fitToBudget;
