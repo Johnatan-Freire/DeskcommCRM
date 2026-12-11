@@ -94,6 +94,8 @@ const KNOBS: PacingKnobs = {
   respostaEndHour: 22,
   allowSunday: true,
   timezone: "America/Sao_Paulo",
+  tetoSoAbordagem: false,
+  followupDailyCap: 200,
   warmupDailyCaps: [
     { minAgeDays: 0, cap: 20 },
     { minAgeDays: 7, cap: 60 },

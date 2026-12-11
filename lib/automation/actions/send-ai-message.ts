@@ -38,11 +38,14 @@ const TIPO = "send_ai_message";
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
   const contato = checarGuardasDeContato(ctx);
-  if (contato.ok) {
-    const protection = (await protecaoAgendaSupabase(ctx.admin, ctx.organizationId, [contato.contact.id])).get(contato.contact.id)!;
-    if (protection.motivo === "leitura_indisponivel") throw new Error("agenda_read_failed");
-    if (protection.adiar) return protection.reavaliar_em;
-  }
+  // #4467 (upstream) — A GUARDA DO CONTATO VEM ANTES DA ESPERA: contato que a ação
+  // recusaria de qualquer jeito (bloqueado, sem telefone, sem consentimento) não
+  // tem o que esperar; adiar esconderia o motivo real atrás de
+  // `fora_da_janela_de_envio`. Quem passa na guarda continua adiando abaixo.
+  if (!contato.ok) return null;
+  const protection = (await protecaoAgendaSupabase(ctx.admin, ctx.organizationId, [contato.contact.id])).get(contato.contact.id)!;
+  if (protection.motivo === "leitura_indisponivel") throw new Error("agenda_read_failed");
+  if (protection.adiar) return protection.reavaliar_em;
   const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
   if (!sessionId) return null;
   const foraDaJanela = await adiarAteAJanelaAbrir(ctx.admin, ctx.organizationId, sessionId);

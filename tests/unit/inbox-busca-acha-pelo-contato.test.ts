@@ -51,6 +51,9 @@ interface Chamada {
 function fakeSupabase(contatosEncontrados: Array<{ id: string }>) {
   const chamadas: Chamada[] = [];
   const client = {
+    // A busca no TEXTO das mensagens (upstream #4449) é uma RPC; aqui nenhuma
+    // mensagem casa, e o teste segue medindo só o filtro de contatos do fork.
+    rpc: async () => ({ data: [], error: null }),
     from: (tabela: string) => {
       const proxy: Record<string, unknown> = new Proxy(
         {},
