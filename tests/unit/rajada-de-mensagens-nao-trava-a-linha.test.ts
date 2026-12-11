@@ -395,3 +395,99 @@ describe("a rajada de reentregas não abre transação que trava a linha (issue 
     expect(banco.escritas.get("única") ?? []).toContain("fn_mark_conversation_message");
   });
 });
+
+describe("o upsert da ingestão não escreve quando não há o que mudar (issue #5219)", () => {
+  const RELEITURA_TRAVADA =
+    /if v_phone is not null and v_telefone_antes is null then\s+select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id for update;\s+end if;/;
+  const MIGRATION = join(
+    RAIZ,
+    "supabase/migrations/20261211120000_9664_upsert_da_ingestao_nao_escreve_a_toa.sql",
+  );
+  const BASELINE = join(RAIZ, "supabase/baseline.sql");
+
+  it("controle: a migration existe, não está vazia e o baseline a espelha", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const baseline = readFileSync(BASELINE, "utf8");
+    expect(migration.length).toBeGreaterThan(1_000);
+    expect(baseline.includes(migration), "o apêndice do baseline tem de ser o MESMO texto").toBe(true);
+  });
+
+  it("a conversa que já existe é LIDA, não reescrita (`do update set updated_at` sai)", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const conversa = migration.slice(
+      migration.indexOf("function public.fn_upsert_wa_conversation"),
+      migration.indexOf("function public.fn_upsert_wa_contact"),
+    );
+
+    expect(
+      conversa,
+      "`on conflict do update set updated_at = now()` escreve a MESMA linha a cada mensagem: " +
+        "versão nova, trava exclusiva de tupla e uma posição na fila por entrega",
+    ).not.toMatch(/do update\s+set/i);
+    expect(conversa, "o caminho de leitura tem de vir antes do INSERT").toMatch(
+      /select id into v_id from public\.conversations[\s\S]*if v_id is not null then return v_id; end if;[\s\S]*insert into public\.conversations/i,
+    );
+  });
+
+  it("o contato só é reescrito quando o payload muda alguma coluna", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const ramo = migration.slice(migration.indexOf("function public.fn_upsert_wa_contact"));
+
+    // O UPDATE do ramo "já existe" passa a ter guarda de conteúdo: se nada muda,
+    // ele casa ZERO linhas e o Postgres não pega trava nenhuma.
+    expect(
+      ramo,
+      "sem guarda, todo webhook reescreve a ficha do contato só para carimbar updated_at",
+    ).toMatch(/where id = v_id\s+and \(/);
+    expect(ramo, "a guarda tem de cobrir o notify_name, que é o que muda de verdade").toMatch(
+      /source_metadata->>'notify_name'/,
+    );
+  });
+
+  it("a função do contato continua a VIGENTE: a guarda corta escrita, não comportamento", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const ramo = migration.slice(migration.indexOf("function public.fn_upsert_wa_contact"));
+
+    // Reescrever `fn_upsert_wa_contact` "de memória", a partir de uma versão
+    // antiga do baseline, apaga em silêncio o que a main ganhou depois dela. O
+    // conserto é UMA condição no `where`; o resto do corpo tem de ser o de hoje.
+    // Marcas do corpo vigente NO FORK (0744) — ver o cabeçalho.
+    const vigente: Array<[string, string]> = [
+      ["contact.phone_added", "a emissão na transição de telefone vazio (#3315)"],
+      ["telefone_em_conflito", "o registro do número que já é de outra ficha"],
+      ["phone_number = v_alt", "a promoção 12→13 do MESMO número"],
+      ["exception when unique_violation", "a corrida de criação da ficha"],
+    ];
+    for (const [marca, porque] of vigente) {
+      expect(ramo, `o corpo perdeu ${porque}: a migration não pode encolher a função`).toContain(marca);
+    }
+
+    // E a leitura do "antes" não pode voltar a travar a linha: o `for update`
+    // aqui reintroduziria, em toda mensagem, a fila que o conserto tira.
+    expect(ramo, "a primeira leitura do telefone de antes vai sem trava").toMatch(
+      /select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id;/,
+    );
+    expect(
+      ramo.replace(RELEITURA_TRAVADA, ""),
+      "`select … for update` fora da releitura pega a trava mesmo quando não há o que escrever",
+    ).not.toMatch(/for update\s*;/i);
+  });
+
+  it("(#3315) a ficha vazia que pode ganhar telefone é relida com a linha travada", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const ramo = migration.slice(migration.indexOf("function public.fn_upsert_wa_contact"));
+
+    // Dois escritores na mesma ficha vazia liam os dois "vazio" sem trava, e o
+    // segundo emitia `contact.phone_added` de novo depois do primeiro gravar. A
+    // releitura travada só roda quando há transição possível, então não volta a
+    // pôr a rajada na fila.
+    expect(
+      ramo,
+      "sem a releitura travada, dois escritores simultâneos emitem contact.phone_added duas vezes",
+    ).toMatch(RELEITURA_TRAVADA);
+    const releitura = ramo.search(RELEITURA_TRAVADA);
+    expect(releitura, "a releitura tem de vir antes do UPDATE que decide a emissão").toBeLessThan(
+      ramo.indexOf("update public.contacts set\n      -- Promove"),
+    );
+  });
+});
