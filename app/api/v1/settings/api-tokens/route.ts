@@ -12,6 +12,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { validarEscoposParaEmissao } from "@/lib/auth/escopos-de-token";
 import { requireRole } from "@/lib/auth/require-role";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
@@ -61,13 +62,22 @@ export async function POST(req: NextRequest): Promise<Response> {
     throw err;
   }
 
+  // Escopo que nenhuma rota cobra é recusado com o nome dele, em vez de gravado
+  // como permissão que não existe; token de analytics não se mistura com outro
+  // escopo e vale no máximo 90 dias (`lib/auth/escopos-de-token.ts`, DSK-INT-02).
+  const regra = validarEscoposParaEmissao(input.scopes, input.expires_in_days);
+  if (!regra.ok) {
+    return fail(regra.code, regra.message, 422, { details: regra.details, requestId });
+  }
+  const expiresInDays = regra.expiresInDays;
+
   const prefix = `dsk_${randomBytes(4).toString("hex")}`;
   const secret = randomBytes(32).toString("base64url");
   const plaintext = `${prefix}_${secret}`;
   const tokenHash = createHash("sha256").update(plaintext).digest();
 
-  const expiresAt = input.expires_in_days
-    ? new Date(Date.now() + input.expires_in_days * 24 * 60 * 60 * 1000).toISOString()
+  const expiresAt = expiresInDays
+    ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString()
     : null;
 
   const supabase = await createClient();
@@ -105,7 +115,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     resourceType: "api_token",
     resourceId: created.id,
     requestId,
-    metadata: { name: input.name, prefix, scopes: input.scopes, expires_at: expiresAt },
+    metadata: {
+      name: input.name,
+      prefix,
+      scopes: input.scopes,
+      expires_at: expiresAt,
+      finalidade: regra.finalidade,
+    },
   });
 
   return ok(

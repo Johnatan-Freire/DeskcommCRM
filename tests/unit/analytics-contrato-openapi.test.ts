@@ -1,0 +1,111 @@
+/**
+ * O CONTRATO OPENAPI DA API ANALYTICS DIZ A VERDADE SOBRE O CÓDIGO.
+ *
+ * Contrato que diverge do servidor é pior que nenhum: o MCP de marketing é
+ * gerado a partir dele. Esta suíte confere, sem validador externo:
+ *
+ *  - é OpenAPI 3.1 com a mesma versão de `VERSAO_DA_API_ANALYTICS`;
+ *  - `paths` lista EXATAMENTE os endpoints implementados — cada um tem rota em
+ *    `app/api/v1/analytics/` e entrada em `public-paths`; os planejados ficam
+ *    em `x-planejados` e NÃO são alcançáveis pelo proxy;
+ *  - todo `$ref` resolve; todo `operationId` é único; toda operação declara
+ *    401, 403, 429 e 503;
+ *  - os códigos de erro do contrato existem em `ApiErrorCodes`;
+ *  - o vocabulário de ausência e os escopos são os mesmos do código.
+ *
+ * O contrato é JSON, não YAML: o projeto não tem parser YAML como dependência
+ * direta (ver `tests/unit/workflows-tem-permissions.test.ts`), e OpenAPI 3.1
+ * aceita os dois formatos.
+ *
+ * O que NÃO se mede aqui: validação contra o meta-schema oficial do OpenAPI 3.1
+ * (não há validador como dependência direta do projeto).
+ */
+import { existsSync, readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { VERSAO_DA_API_ANALYTICS } from "@/lib/analytics/versao";
+import { ApiErrorCodes } from "@/lib/api/errors";
+import { ESCOPOS_DE_ANALYTICS } from "@/lib/auth/escopos-de-token";
+import { isPublicPath } from "@/lib/auth/public-paths";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- documento OpenAPI percorrido livremente
+type Doc = Record<string, any>;
+const doc = JSON.parse(readFileSync("docs/specs/analytics-v1.openapi.json", "utf8")) as Doc;
+
+function resolver(ref: string): unknown {
+  expect(ref.startsWith("#/"), `ref externo: ${ref}`).toBe(true);
+  return ref
+    .slice(2)
+    .split("/")
+    .reduce<unknown>((no, parte) => (no as Record<string, unknown> | undefined)?.[parte], doc);
+}
+
+function refs(no: unknown, saida: string[] = []): string[] {
+  if (Array.isArray(no)) no.forEach((n) => refs(n, saida));
+  else if (no && typeof no === "object") {
+    for (const [k, v] of Object.entries(no)) {
+      if (k === "$ref" && typeof v === "string") saida.push(v);
+      else refs(v, saida);
+    }
+  }
+  return saida;
+}
+
+describe("contrato OpenAPI da API Analytics", () => {
+  it("é OpenAPI 3.1 com a versão do código e segurança bearer global", () => {
+    expect(doc.openapi).toBe("3.1.0");
+    expect(String(doc.info.version)).toBe(VERSAO_DA_API_ANALYTICS);
+    expect(doc.components.securitySchemes.tokenDeAnalytics).toMatchObject({ type: "http", scheme: "bearer" });
+    expect(doc.security).toEqual([{ tokenDeAnalytics: [] }]);
+    expect(doc.servers[0].url.startsWith("https://")).toBe(true);
+  });
+
+  it("paths = implementados: rota existe e o proxy deixa o bearer chegar", () => {
+    const caminhos = Object.keys(doc.paths).sort();
+    expect(caminhos).toEqual(["/definicoes", "/saude"]);
+    for (const c of caminhos) {
+      expect(existsSync(`app/api/v1/analytics${c}/route.ts`), c).toBe(true);
+      expect(isPublicPath(`/api/v1/analytics${c}`), c).toBe(true);
+      for (const op of Object.values(doc.paths[c]) as Doc[]) expect(op["x-estado"]).toBe("implementado");
+    }
+  });
+
+  it("planejados ficam fora de paths, sem rota e sem passagem pelo proxy", () => {
+    expect(doc["x-planejados"].length).toBeGreaterThan(0);
+    for (const p of doc["x-planejados"] as Doc[]) {
+      expect(doc.paths[p.caminho], p.caminho).toBeUndefined();
+      expect(existsSync(`app/api/v1/analytics${p.caminho}/route.ts`), p.caminho).toBe(false);
+      expect(isPublicPath(`/api/v1/analytics${p.caminho}`), p.caminho).toBe(false);
+      expect(ESCOPOS_DE_ANALYTICS as readonly string[]).toContain(p.escopo);
+    }
+    expect(doc["x-indisponiveis"].length).toBeGreaterThan(0);
+  });
+
+  it("todo $ref resolve e todo operationId é único", () => {
+    for (const r of refs(doc)) expect(resolver(r), r).toBeDefined();
+    const ids = Object.values(doc.paths).flatMap((p) => Object.values(p as Doc).map((op) => (op as Doc).operationId));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("toda operação declara 200, 400, 401, 403, 429 e 503", () => {
+    for (const [c, p] of Object.entries(doc.paths)) {
+      for (const op of Object.values(p as Doc) as Doc[]) {
+        for (const s of ["200", "400", "401", "403", "429", "503"]) expect(op.responses[s], `${c} ${s}`).toBeDefined();
+      }
+    }
+  });
+
+  it("os códigos de erro do contrato existem no código", () => {
+    const codigos = doc.components.schemas.Erro.properties.error.properties.code.enum as string[];
+    for (const c of codigos) expect(Object.values(ApiErrorCodes) as string[], c).toContain(c);
+  });
+
+  it("vocabulário de ausência e escopos iguais aos do código", async () => {
+    const aus = doc.components.schemas.Ausencia.properties;
+    expect(aus.disponibilidade.enum.sort()).toEqual(["indisponivel", "inexistente", "nao_aplicavel", "suprimido"]);
+    const fonte = readFileSync("lib/analytics/medida.ts", "utf8");
+    for (const m of aus.motivo.enum as string[]) expect(fonte, m).toContain(`"${m}"`);
+    expect(doc.components.schemas.EscopoDeAnalytics.enum).toEqual([...ESCOPOS_DE_ANALYTICS]);
+  });
+});

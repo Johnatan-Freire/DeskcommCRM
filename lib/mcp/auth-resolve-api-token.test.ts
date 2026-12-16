@@ -207,6 +207,11 @@ describe("resolveApiToken — o caminho feliz (par de vacuidade dos casos acima)
       organizationId: ORG_ID,
       scopes: ["mcp:read", "mcp:write"],
       createdBy: CRIADOR_ID,
+      // A porta Analytics confere o prazo de vida do token (no máximo 90 dias
+      // entre emissão e validade), e por isso o núcleo devolve as duas datas.
+      // A linha viva não as tem: nenhuma das duas é inventada no caminho.
+      createdAt: null,
+      expiresAt: null,
     });
   });
 

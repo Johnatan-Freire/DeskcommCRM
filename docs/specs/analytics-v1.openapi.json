@@ -1,0 +1,738 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DeskcommCRM — API Analytics",
+    "version": "0.1.0",
+    "summary": "Leitura agregada de inteligência comercial, para integrações servidor a servidor.",
+    "description": "Contrato da API Analytics (DSK-INT-02, fase 1).\n\n**Estado desta versão.** Só `GET /saude` e `GET /definicoes` estão implementados\n(`paths`). Os endpoints de dados estão em `x-planejados` e NÃO existem: o proxy\nresponde 401 a eles. Capacidades que o produto não tem estão em `x-indisponiveis`.\n\n**Autenticação.** Somente `Authorization: Bearer dsk_…` com um token de FINALIDADE\nanalytics: todos os escopos `analytics:*`, prazo de no máximo 90 dias, sem `role:*`\ne sem nenhum outro escopo. Sessão de navegador é recusada (401). Token comum, misto,\nsem prazo ou com prazo maior recebe 403 `token_finalidade_incompativel`. Um token de\nanalytics recebe o mesmo 403 em qualquer rota fora deste grupo (MCP, contatos,\nmensagens, leads, configuração). A revogação vale na chamada seguinte.\n\n**Organização.** Vem exclusivamente da credencial. Parâmetros como `organization_id`,\n`org`, `tenant_id` ou `organizacao` são recusados com 400.\n\n**Ausência não é zero.** Toda medida é um número ou um objeto `Ausencia`\n(`suprimido`, `indisponivel`, `inexistente`, `nao_aplicavel`). Contagens de 1 a 4 e\ntaxas com denominador menor que 5 são suprimidas (k = 5, piso desta versão).\n\n**Envelope.** Sucesso: `{ data, meta? }`. Erro: `{ error: { code, message, details? } }`.\nToda resposta traz `X-Request-Id`, o mesmo da auditoria.\n",
+    "contact": {
+      "name": "DeskcommCRM"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://{dominio}/api/v1/analytics",
+      "variables": {
+        "dominio": {
+          "default": "crm.exemplo.com.br",
+          "description": "Domínio da instalação. Somente HTTPS."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "tokenDeAnalytics": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "operacao",
+      "description": "Saúde do dado e catálogo de réguas."
+    }
+  ],
+  "paths": {
+    "/saude": {
+      "get": {
+        "operationId": "lerSaude",
+        "tags": [
+          "operacao"
+        ],
+        "summary": "Saúde do dado e validade da credencial",
+        "description": "Não é o health check da infraestrutura. Diz se os números podem ser usados agora e\naté quando a credencial vale. Nesta versão, todo indicador de dado é `indisponivel`\ncom motivo `fonte_nao_implementada`: as funções agregadoras vêm na fase 2.\n",
+        "x-estado": "implementado",
+        "x-escopo": "qualquer analytics:*",
+        "x-custo": 2,
+        "responses": {
+          "200": {
+            "description": "Saúde",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Saude"
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "status": "ok",
+                    "versao_api": "0.1.0",
+                    "versao_definicoes": "2026-12-16.1",
+                    "medido_em": "2026-12-16T13:05:00.000Z",
+                    "credencial": {
+                      "escopos": [
+                        "analytics:leads",
+                        "analytics:funil"
+                      ],
+                      "expira_em": "2027-03-16T13:00:00.000Z",
+                      "dias_para_expirar": 89
+                    },
+                    "dados": {
+                      "ultima_mensagem_recebida": {
+                        "valor": null,
+                        "disponibilidade": "indisponivel",
+                        "motivo": "fonte_nao_implementada"
+                      },
+                      "atraso_da_fila_de_eventos": {
+                        "valor": null,
+                        "disponibilidade": "indisponivel",
+                        "motivo": "fonte_nao_implementada"
+                      },
+                      "cobertura_de_origem_dos_leads": {
+                        "valor": null,
+                        "disponibilidade": "indisponivel",
+                        "motivo": "fonte_nao_implementada"
+                      },
+                      "cobertura_de_anuncio_nos_leads_meta_ads": {
+                        "valor": null,
+                        "disponibilidade": "indisponivel",
+                        "motivo": "fonte_nao_implementada"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErroInterno"
+          },
+          "503": {
+            "$ref": "#/components/responses/LimiteIndisponivel"
+          }
+        }
+      }
+    },
+    "/definicoes": {
+      "get": {
+        "operationId": "lerDefinicoes",
+        "tags": [
+          "operacao"
+        ],
+        "summary": "Catálogo versionado das réguas de cada indicador",
+        "description": "Para cada indicador: definição, versão, fonte, régua (coorte, movimento ou\nfotografia), denominador, exclusões, limitações, disponibilidade nesta versão e\nescopo necessário. O consumidor lê o catálogo antes de apresentar qualquer número.\n",
+        "x-estado": "implementado",
+        "x-escopo": "qualquer analytics:*",
+        "x-custo": 1,
+        "responses": {
+          "200": {
+            "description": "Catálogo",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "versao_api",
+                        "versao_definicoes",
+                        "k_minimo",
+                        "indicadores"
+                      ],
+                      "properties": {
+                        "versao_api": {
+                          "type": "string"
+                        },
+                        "versao_definicoes": {
+                          "type": "string"
+                        },
+                        "k_minimo": {
+                          "type": "integer",
+                          "const": 5
+                        },
+                        "indicadores": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Definicao"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErroInterno"
+          },
+          "503": {
+            "$ref": "#/components/responses/LimiteIndisponivel"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "tokenDeAnalytics": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "dsk_<prefixo>_<segredo>",
+        "description": "Emitido em Configurações › Tokens de API, marcando só escopos de Analytics. O texto\naparece uma única vez. Credencial em query string é recusada (400\n`auth_in_query_forbidden`) e deve ser considerada vazada.\n"
+      }
+    },
+    "headers": {
+      "X-Request-Id": {
+        "description": "Correlaciona a resposta com a linha de auditoria.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "X-RateLimit-Limit": {
+        "description": "Unidades de custo por janela de 60 s para este token.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "O menor saldo entre o do token e o da organização.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "Segundos até a janela virar (delta, não epoch).",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Retry-After": {
+        "description": "Segundos até tentar de novo.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "Ausencia": {
+        "type": "object",
+        "description": "Medida ausente, com o motivo. Nunca é zero.",
+        "required": [
+          "valor",
+          "disponibilidade",
+          "motivo"
+        ],
+        "properties": {
+          "valor": {
+            "type": "null"
+          },
+          "disponibilidade": {
+            "type": "string",
+            "enum": [
+              "suprimido",
+              "indisponivel",
+              "inexistente",
+              "nao_aplicavel"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "amostra_menor_que_k",
+              "sem_eventos_no_periodo",
+              "fonte_nao_implementada",
+              "denominador_zero",
+              "fora_da_retencao"
+            ]
+          }
+        }
+      },
+      "Contagem": {
+        "description": "Número contado (zero inclusive) ou ausência explicada.",
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 0
+          },
+          {
+            "$ref": "#/components/schemas/Ausencia"
+          }
+        ]
+      },
+      "Taxa": {
+        "description": "Proporção com o denominador usado, ou ausência explicada.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "valor",
+              "n"
+            ],
+            "properties": {
+              "valor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 5
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/Ausencia"
+          }
+        ]
+      },
+      "Credencial": {
+        "type": "object",
+        "required": [
+          "escopos",
+          "expira_em",
+          "dias_para_expirar"
+        ],
+        "properties": {
+          "escopos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EscopoDeAnalytics"
+            }
+          },
+          "expira_em": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dias_para_expirar": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "EscopoDeAnalytics": {
+        "type": "string",
+        "enum": [
+          "analytics:leads",
+          "analytics:funil",
+          "analytics:atendimento",
+          "analytics:atribuicao",
+          "analytics:atendentes"
+        ]
+      },
+      "Saude": {
+        "type": "object",
+        "required": [
+          "status",
+          "versao_api",
+          "versao_definicoes",
+          "medido_em",
+          "credencial",
+          "dados"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "versao_api": {
+            "type": "string"
+          },
+          "versao_definicoes": {
+            "type": "string"
+          },
+          "medido_em": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credencial": {
+            "$ref": "#/components/schemas/Credencial"
+          },
+          "dados": {
+            "type": "object",
+            "description": "Nesta versão, todos são Ausencia (fonte_nao_implementada).",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/components/schemas/Ausencia"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Definicao": {
+        "type": "object",
+        "required": [
+          "indicador",
+          "titulo",
+          "versao_definicao",
+          "definicao",
+          "fonte",
+          "regua",
+          "denominador",
+          "exclusoes",
+          "limitacoes",
+          "disponibilidade",
+          "fase",
+          "escopo_necessario",
+          "endpoint_previsto"
+        ],
+        "properties": {
+          "indicador": {
+            "type": "string"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "versao_definicao": {
+            "type": "string"
+          },
+          "definicao": {
+            "type": "string"
+          },
+          "fonte": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "regua": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "coorte",
+                "movimento",
+                "fotografia"
+              ]
+            }
+          },
+          "denominador": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exclusoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limitacoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disponibilidade": {
+            "type": "string",
+            "enum": [
+              "implementado",
+              "planejado",
+              "inexistente"
+            ]
+          },
+          "fase": {
+            "type": "integer"
+          },
+          "escopo_necessario": {
+            "$ref": "#/components/schemas/EscopoDeAnalytics"
+          },
+          "endpoint_previsto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Erro": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unauthenticated",
+                  "token_expired",
+                  "token_revoked",
+                  "token_finalidade_incompativel",
+                  "forbidden",
+                  "https_obrigatorio",
+                  "auth_in_query_forbidden",
+                  "validation_failed",
+                  "rate_limited",
+                  "analytics_limite_indisponivel",
+                  "internal_error"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "ParametroInvalido": {
+        "description": "Parâmetro desconhecido, repetido, de organização (`details.motivo =\norganizacao_vem_da_credencial`) ou credencial na URL (`auth_in_query_forbidden`).\n",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            },
+            "example": {
+              "error": {
+                "code": "validation_failed",
+                "message": "The organization is taken from the token and cannot be chosen by parameter.",
+                "details": {
+                  "parametro": "organization_id",
+                  "motivo": "organizacao_vem_da_credencial"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NaoAutenticado": {
+        "description": "Token ausente, não reconhecido (`unauthenticated`), expirado (`token_expired`) ou revogado (`token_revoked`).",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Proibido": {
+        "description": "Token de outra finalidade (`token_finalidade_incompativel`), sem o escopo do\nendpoint (`forbidden`) ou requisição sem HTTPS (`https_obrigatorio`).\n",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "LimiteExcedido": {
+        "description": "Cota do token ou da organização esgotada na janela de 60 s, ou teto de falhas de token.",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          },
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "LimiteIndisponivel": {
+        "description": "O armazenamento compartilhado da cota está fora do ar. A API falha fechada.",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "ErroInterno": {
+        "description": "Falha ao consultar a credencial.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-planejados": [
+    {
+      "caminho": "/leads",
+      "fase": 2,
+      "escopo": "analytics:leads",
+      "resumo": "Leads por período e origem (coorte), com agrupamento em lista fechada."
+    },
+    {
+      "caminho": "/funil",
+      "fase": 2,
+      "escopo": "analytics:funil",
+      "resumo": "Conversão por etapa, qualificação, fechamento, perda e tempo por etapa (coorte e movimento)."
+    },
+    {
+      "caminho": "/perdas",
+      "fase": 2,
+      "escopo": "analytics:funil",
+      "resumo": "Perdidos por categoria da lista do funil; texto livre nunca sai."
+    },
+    {
+      "caminho": "/atendimento/tempos",
+      "fase": 2,
+      "escopo": "analytics:atendimento",
+      "resumo": "Tempo de primeira resposta (mediana e p90) por respondente."
+    },
+    {
+      "caminho": "/followup",
+      "fase": 2,
+      "escopo": "analytics:atendimento",
+      "resumo": "Inscrições e desfechos por fluxo de follow-up."
+    },
+    {
+      "caminho": "/pendencias",
+      "fase": 2,
+      "escopo": "analytics:atendimento",
+      "resumo": "Fotografia agregada de conversas sem resposta e leads parados."
+    },
+    {
+      "caminho": "/atribuicao",
+      "fase": 2,
+      "escopo": "analytics:atribuicao",
+      "resumo": "Leads e desfechos por ad_id e UTMs (primeiro toque), paginado por cursor assinado.",
+      "condicao": "medir antes a cobertura real de ad_id e ctwa_clid (risco R1 do DSK-INT-01)."
+    },
+    {
+      "caminho": "/matriculas",
+      "fase": 2,
+      "escopo": "analytics:atribuicao",
+      "resumo": "Pré-matrículas e matrículas registradas por origem; matrícula paga volta como inexistente."
+    },
+    {
+      "caminho": "/atendentes/desempenho",
+      "fase": 3,
+      "escopo": "analytics:atendentes",
+      "resumo": "Desempenho por atendente pseudonimizado (D6)."
+    }
+  ],
+  "x-indisponiveis": [
+    {
+      "capacidade": "/recuperacao (lista individual pseudonimizada)",
+      "motivo": "Só na fase 4 e mediante nova autorização (D8)."
+    },
+    {
+      "capacidade": "/objecoes",
+      "motivo": "Objeções existem só como texto livre do modelo; depende da fase de análise de conversas."
+    },
+    {
+      "capacidade": "matrícula paga",
+      "motivo": "O sistema escolar ainda não informa matrícula e pagamento ao CRM (D9)."
+    }
+  ],
+  "x-requisitos-futuros": [
+    "Supressão complementar (diferença entre totais e células) e limite de cruzamento de dimensões, na fase 2.",
+    "Funções SQL agregadoras `fn_analytics_*` com organização do token, saídas fechadas e teste com duas organizações (D1).",
+    "Garantia efetiva de cancelamento por tempo de consulta, verificada na fase 2 (statement_timeout dentro de função não basta por si).",
+    "Paginação por cursor assinado (HMAC, amarrado a organização, endpoint, filtros e validade).",
+    "Pseudônimo de atendente com HMAC de 256 bits, separado por finalidade e organização, e rotação de segredo.",
+    "Restrição opcional da credencial por IP de origem (D3), com coluna própria em api_tokens."
+  ]
+}

@@ -1000,6 +1000,10 @@ export const AUDIT_ACTIONS = [
   // Uma linha por número, com o motivo; e uma por instalação marcando a rodada.
   "channel.go_live_liberado_na_atualizacao",
   "channel.go_live_transicao_da_atualizacao",
+  /** Leitura bem-sucedida da API Analytics (DSK-INT-02). Sem IP, sem dado pessoal. */
+  "analytics.read",
+  /** Token de analytics válido recusado por falta do escopo do endpoint. */
+  "analytics.denied",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

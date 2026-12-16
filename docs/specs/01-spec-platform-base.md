@@ -194,7 +194,9 @@ create table public.api_tokens (
   prefix          text not null, -- ex: 'tok_live_a3f9' (mostrado na UI; primeiros 12 chars)
   token_hash      bytea not null, -- sha256(plaintext) — plaintext NUNCA volta após criação
   scopes          jsonb not null default '[]'::jsonb,
-                  -- ex: ["leads:read","leads:write","contacts:read","lgpd:execute"]
+                  -- ex: ["mcp:read","role:viewer"] ou ["analytics:funil"]. O vocabulário
+                  -- que concede algo é o de lib/auth/escopos-de-token.ts; "leads:read",
+                  -- "contacts:read" e afins nunca concederam nada e a emissão os recusa (422)
   last_used_at    timestamptz,
   last_used_ip    inet,
   expires_at      timestamptz, -- nullable = não expira
@@ -718,7 +720,9 @@ $$;
 
 ```
 POST /api/v1/auth/tokens (admin-only)
-Body: { name, scopes: ["leads:read","leads:write"], expires_at: "2026-12-31T00:00:00Z" }
+Body: { name, scopes: ["mcp:read","role:viewer"], expires_in_days: 90 }
+  (escopos válidos: lib/auth/escopos-de-token.ts; analytics:* não se mistura com
+   outros escopos e vale no máximo 90 dias)
 → Backend:
   1. Gera plaintext: `tok_live_${randomBase62(32)}`
   2. prefix = plaintext.slice(0, 12) // "tok_live_a3f9"

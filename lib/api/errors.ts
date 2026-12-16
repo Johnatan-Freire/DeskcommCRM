@@ -35,6 +35,22 @@ export const ApiErrorCodes = {
   forbidden_tenant: "forbidden_tenant",
   lgpd_anonymization_irreversible: "lgpd_anonymization_irreversible",
 
+  // ─── TOKENS DE API E API ANALYTICS (DSK-INT-02) ───────────────────────────
+  // 403: token válido e vivo apresentado à porta de outra finalidade — token de
+  // analytics fora de `/api/v1/analytics/*`, ou token comum/misto/sem prazo de
+  // até 90 dias dentro dela. Não é 401: o token existe; o que falta é a finalidade.
+  token_finalidade_incompativel: "token_finalidade_incompativel",
+  // 403: requisição em http puro numa API que só é servida por HTTPS.
+  https_obrigatorio: "https_obrigatorio",
+  // 503 + Retry-After: o armazenamento compartilhado da cota está fora do ar e a
+  // API Analytics falha FECHADA (`lib/analytics/limite.ts`).
+  analytics_limite_indisponivel: "analytics_limite_indisponivel",
+  // 422 na emissão de token (`lib/auth/escopos-de-token.ts`): escopo que nenhuma
+  // rota cobra; analytics misturado com outro escopo; analytics acima de 90 dias.
+  api_token_escopo_sem_efeito: "api_token_escopo_sem_efeito",
+  api_token_escopos_mistos: "api_token_escopos_mistos",
+  api_token_prazo_excedido: "api_token_prazo_excedido",
+
   // 404
   not_found: "not_found",
 

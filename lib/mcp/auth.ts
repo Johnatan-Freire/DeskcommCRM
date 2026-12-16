@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 
 import type { Actor } from "@/lib/api/handlers/types";
+import { finalidadeDoToken, prazoDeAnalyticsValido } from "@/lib/auth/escopos-de-token";
 import { registrarFalhaDeToken, tokenFailureLimited } from "@/lib/auth/rate-limit";
 import type { Role } from "@/lib/auth/types";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -98,7 +99,19 @@ export function extractBearer(authHeader: string | null): string | null {
 /** Por que um `dsk_...` não validou — neutro, sem código MCP nem HTTP status. */
 export class ApiTokenError extends Error {
   constructor(
-    public readonly reason: "malformed" | "not_found" | "revoked" | "expired" | "lookup_failed",
+    public readonly reason:
+      | "malformed"
+      | "not_found"
+      | "revoked"
+      | "expired"
+      | "lookup_failed"
+      /**
+       * Token válido, mas de outra FINALIDADE: um token de analytics numa porta
+       * comum, ou um token comum (ou misto, ou de prazo inválido) numa porta de
+       * analytics. Vira 403, nunca 401 — o token existe e está vivo — e não
+       * debita o teto de falhas, porque não é chute.
+       */
+      | "finalidade_incompativel",
     message: string,
   ) {
     super(message);
@@ -112,7 +125,20 @@ export interface ResolvedApiToken {
   scopes: string[];
   /** `api_tokens.created_by` — quem provisionou o token. `uuid not null` no schema. */
   createdBy: string;
+  createdAt: string | null;
+  expiresAt: string | null;
 }
+
+/**
+ * Para que porta o token está sendo apresentado.
+ *
+ * - `legado` (padrão): MCP e toda rota de `auth-dual`/`contacts`. Recusa token
+ *   de analytics — é a negação por padrão que impede um token de leitura
+ *   agregada de mandar mensagem, mexer em lead ou abrir o MCP.
+ * - `analytics`: `/api/v1/analytics/*`. Aceita só token de analytics PURO e com
+ *   prazo de no máximo 90 dias (`lib/auth/escopos-de-token.ts`).
+ */
+export type FinalidadeDaPorta = "legado" | "analytics";
 
 /**
  * Núcleo de validação de um bearer `dsk_...`: hash SHA256 → lookup em
@@ -130,7 +156,11 @@ export interface ResolvedApiToken {
  * Efeito colateral idêntico ao de antes: atualiza `last_used_at`
  * fire-and-forget, depois de todas as validações.
  */
-export async function resolveApiToken(plaintext: string): Promise<ResolvedApiToken> {
+export async function resolveApiToken(
+  plaintext: string,
+  opcoes: { finalidade?: FinalidadeDaPorta } = {},
+): Promise<ResolvedApiToken> {
+  const porta = opcoes.finalidade ?? "legado";
   if (!plaintext.startsWith("dsk_")) {
     throw new ApiTokenError("malformed", "Invalid token format.");
   }
@@ -141,7 +171,7 @@ export async function resolveApiToken(plaintext: string): Promise<ResolvedApiTok
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("api_tokens")
-    .select("id, organization_id, scopes, revoked_at, expires_at, created_by")
+    .select("id, organization_id, scopes, revoked_at, expires_at, created_by, created_at")
     .eq("token_hash", hashLiteral)
     .maybeSingle();
 
@@ -158,6 +188,33 @@ export async function resolveApiToken(plaintext: string): Promise<ResolvedApiTok
     throw new ApiTokenError("expired", "Token expired.");
   }
 
+  // A finalidade é conferida DEPOIS de revogado/expirado (um token morto
+  // responde que está morto, seja de que tipo for) e ANTES do `last_used_at`
+  // (token apresentado à porta errada não registra uso).
+  const scopes = parseScopes(data.scopes);
+  const finalidade = finalidadeDoToken(scopes);
+  if (porta === "legado" && finalidade.tipo !== "legado") {
+    throw new ApiTokenError(
+      "finalidade_incompativel",
+      "Analytics tokens only work on /api/v1/analytics/*.",
+    );
+  }
+  if (porta === "analytics") {
+    if (finalidade.tipo !== "analytics") {
+      throw new ApiTokenError(
+        "finalidade_incompativel",
+        "This endpoint requires a token whose scopes are all analytics:*.",
+      );
+    }
+    const createdAt = (data as { created_at?: string | null }).created_at ?? null;
+    if (!prazoDeAnalyticsValido(createdAt, data.expires_at)) {
+      throw new ApiTokenError(
+        "finalidade_incompativel",
+        "Analytics tokens must expire within 90 days of creation.",
+      );
+    }
+  }
+
   supabase
     .from("api_tokens")
     .update({ last_used_at: new Date().toISOString() })
@@ -170,8 +227,10 @@ export async function resolveApiToken(plaintext: string): Promise<ResolvedApiTok
   return {
     id: data.id,
     organizationId: data.organization_id,
-    scopes: parseScopes(data.scopes),
+    scopes,
     createdBy: data.created_by,
+    createdAt: (data as { created_at?: string | null }).created_at ?? null,
+    expiresAt: data.expires_at ?? null,
   };
 }
 
@@ -206,6 +265,11 @@ export async function validateBearerToken(
     resolved = await resolveApiToken(plaintext);
   } catch (err) {
     if (err instanceof ApiTokenError) {
+      if (err.reason === "finalidade_incompativel") {
+        // Token real, vivo, na porta errada: 403 e sem debitar o teto de
+        // falhas (não é varredura). Mesmo código MCP de escopo insuficiente.
+        throw new McpAuthError(-32002, 403, err.message);
+      }
       if (err.reason !== "lookup_failed") {
         // Chute (malformado/desconhecido) debita o balde por ORIGEM; token real
         // e morto (revogado/expirado) debita só o do valor apresentado — ver
