@@ -22,6 +22,15 @@
  * 3. SOMENTE LEITURA. `BEGIN READ ONLY`: se uma função agregadora um dia tentar
  *    escrever, o Postgres recusa.
  *
+ * 4. IDENTIDADE DEDICADA, NUNCA A DONA DO BANCO. A conexão vem de
+ *    `ANALYTICS_DB_URL` — o papel `analytics_executor` (migration 8008), que só
+ *    tem EXECUTE nas oito funções públicas e não lê tabela nenhuma. Sem a
+ *    variável, a API responde 503: não há recuo para `SUPABASE_DB_URL`. E antes
+ *    da primeira consulta o pool confere quem é (`conferirIdentidade`): se a
+ *    URL apontar para um papel que lê `crm_leads`, superusuário ou com
+ *    BYPASSRLS, recusa e registra — preferível a API fora do ar a rodar com
+ *    poder de dono por engano de configuração.
+ *
  * Nada aqui aceita SQL de fora: `AGREGADORES` é uma lista fechada de chamadas
  * com parâmetros posicionais. A organização é sempre o primeiro argumento, e
  * quem a passa é o endpoint, a partir do TOKEN.
@@ -64,6 +73,21 @@ const AGREGADORES = {
 export type NomeDoAgregador = keyof typeof AGREGADORES;
 
 let poolAtual: pg.Pool | null = null;
+let identidadeConferida: Promise<void> | null = null;
+
+/**
+ * A pergunta é COMPORTAMENTAL ("este papel lê a tabela?"), não um nome de papel:
+ * superusuário, dono das tabelas, service_role e postgres respondem todos `true`
+ * em `has_table_privilege`, e é exatamente isso que tem de ser recusado.
+ */
+const SONDA_DE_IDENTIDADE = `
+  select r.rolsuper or r.rolbypassrls
+      or has_table_privilege('public.crm_leads', 'select')
+      or has_any_column_privilege('public.crm_leads', 'select')
+      or has_table_privilege('public.crm_leads', 'insert')
+      or has_table_privilege('public.contacts', 'select') as privilegiada,
+         has_function_privilege('public.fn_analytics_saude(uuid)', 'execute') as executa
+    from pg_roles r where r.rolname = current_user`;
 
 function criarPool(url: string): pg.Pool {
   const pool = new pg.Pool({
@@ -88,8 +112,8 @@ function criarPool(url: string): pg.Pool {
 
 function pool(): pg.Pool {
   if (poolAtual) return poolAtual;
-  const url = process.env.SUPABASE_DB_URL;
-  if (!url) throw new ErroDaFonte("indisponivel", "SUPABASE_DB_URL ausente");
+  const url = process.env.ANALYTICS_DB_URL;
+  if (!url) throw new ErroDaFonte("indisponivel", "ANALYTICS_DB_URL ausente");
   poolAtual = criarPool(url);
   return poolAtual;
 }
@@ -97,6 +121,41 @@ function pool(): pg.Pool {
 /** Só para testes de banco: aponta o executor para o Postgres descartável. */
 export function usarPoolParaTeste(p: pg.Pool | null): void {
   poolAtual = p;
+  identidadeConferida = null;
+}
+
+/**
+ * Recusa identidade privilegiada. Exportada para o teste de banco provar os dois
+ * lados (o executor passa; o dono do banco é recusado). A conferência roda uma
+ * vez por pool; se falhar, a próxima chamada confere de novo.
+ */
+export async function conferirIdentidade(p: pg.Pool): Promise<void> {
+  let linha: { privilegiada: boolean; executa: boolean } | undefined;
+  try {
+    const r = await p.query<{ privilegiada: boolean; executa: boolean }>(SONDA_DE_IDENTIDADE);
+    linha = r.rows[0];
+  } catch (err) {
+    throw classificarErro(err);
+  }
+  if (!linha || linha.privilegiada) {
+    logger.error("[analytics.banco] identidade privilegiada recusada", {
+      motivo: "ANALYTICS_DB_URL aponta para um papel que lê tabelas; use analytics_executor",
+    });
+    throw new ErroDaFonte("indisponivel", "identidade_privilegiada");
+  }
+  if (!linha.executa) throw new ErroDaFonte("indisponivel", "identidade_sem_execute");
+}
+
+async function poolConferido(): Promise<pg.Pool> {
+  const p = pool();
+  if (!identidadeConferida) {
+    identidadeConferida = conferirIdentidade(p).catch((err: unknown) => {
+      identidadeConferida = null;
+      throw err;
+    });
+  }
+  await identidadeConferida;
+  return p;
 }
 
 function classificarErro(err: unknown): ErroDaFonte {
@@ -156,7 +215,10 @@ export async function agregar(
   organizationId: string,
   argumentos: readonly unknown[],
 ): Promise<Record<string, unknown>> {
-  const r = await executarComTeto(pool(), AGREGADORES[nome], [organizationId, ...argumentos]);
+  const r = await executarComTeto(await poolConferido(), AGREGADORES[nome], [
+    organizationId,
+    ...argumentos,
+  ]);
   const corpo = r.rows[0]?.r as Record<string, unknown> | null | undefined;
   if (!corpo || typeof corpo !== "object") throw new ErroDaFonte("indisponivel", "resposta vazia");
   if (corpo.erro === "funil_inexistente") throw new ErroDaFonte("nao_encontrado", "funil");

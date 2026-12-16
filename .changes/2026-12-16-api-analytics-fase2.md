@@ -16,3 +16,9 @@ de mostrar um número. A taxa de qualificação depende de uma etapa de
 qualificação definida em cada funil; enquanto ela não estiver definida, o
 indicador aparece como não configurado (nesta versão ainda não há tela para
 escolhê-la).
+
+Para ligar a API, quem opera a instalação ativa o acesso próprio dela no banco
+(`alter role analytics_executor login password '…'`) e preenche
+`ANALYTICS_DB_URL` com esse acesso. Ele só executa os cálculos de análise e
+não lê tabela nenhuma; enquanto a variável estiver vazia, só os endpoints de
+análise respondem indisponível, e o resto do CRM segue igual.

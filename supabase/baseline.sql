@@ -50700,20 +50700,40 @@ notify pgrst, 'reload schema';
 -- somas e percentis. Nenhuma devolve nome, telefone, e-mail, texto de mensagem,
 -- observação, campo personalizado nem id de contato ou de lead.
 --
--- POR QUE CONTORNAM A RLS, E POR QUE ISSO É ACEITÁVEL. O token de integração
--- não tem `auth.uid()`, então a RLS (`fn_user_org_ids()`) não teria o que
--- filtrar. As funções são SECURITY INVOKER e quem as chama é o pool próprio da
--- API (`lib/analytics/banco.ts`), que conecta como o dono do schema — e o dono
--- não é sujeito à RLS (nenhuma destas tabelas tem FORCE ROW LEVEL SECURITY).
--- A fronteira passa a ser o SQL abaixo: TODA tabela do FROM é filtrada por
--- `organization_id = p_org`, inclusive as dimensões (funil, etapa, fluxo) e as
--- ligações (pré-matrícula → lead). O bypass é registrado na auditoria
--- (`bypassed_rls = true` em `analytics.read`). Aprovado como D1.
+-- QUEM EXECUTA, E COM QUE PODER (ajuste DSK-INT-03.1). Duas identidades
+-- dedicadas, nenhuma dona do banco, nenhuma superusuária:
 --
--- QUEM PODE EXECUTAR. Ninguém além do dono: `revoke ... from public, anon,
--- authenticated, service_role`. A API não chama pelo PostgREST; um papel do
--- PostgREST nunca alcança estas funções (regra 9 da doutrina de migrations,
--- as duas origens de EXECUTE revogadas, e service_role também).
+--   * `analytics_executor` — a ÚNICA com que a API conecta
+--     (`ANALYTICS_DB_URL`, só no servidor). Não lê tabela nenhuma: o único
+--     privilégio é EXECUTE nas oito funções públicas abaixo. Nasce NOLOGIN; quem
+--     opera a instalação liga o login com senha própria (o arquivo não carrega
+--     credencial). Limite de conexões, `statement_timeout`, `lock_timeout` e
+--     transação somente-leitura vêm do próprio papel, além do que o servidor
+--     arma por transação.
+--   * `analytics_leitor` — NOLOGIN, dona das funções, que são SECURITY DEFINER
+--     com `search_path = pg_catalog, public, pg_temp`. Não tem privilégio em
+--     tabela NENHUMA: lê só as visões de `analytics_privado`, que expõem só as
+--     colunas usadas (nem nome, nem telefone, nem texto de mensagem) e só as
+--     linhas da organização armada pela função em `analytics.organizacao`
+--     (fail-closed: sem o valor, nenhuma linha). Sem BYPASSRLS, sem escrita.
+--
+-- Por que DEFINER e não INVOKER: com INVOKER quem conecta precisaria de SELECT
+-- nas tabelas, e com SQL livre leria qualquer organização. Com DEFINER quem
+-- conecta só alcança as funções; o poder de ler fica num papel sem login, preso
+-- a colunas e a uma organização por transação, mesmo que um filtro explícito
+-- falte no SQL abaixo (provado em `tests/invariants/analytics-agregadores.test.ts`).
+-- O filtro explícito `organization_id = p_org` continua em TODA tabela do FROM,
+-- inclusive nas dimensões e nas ligações: são duas cercas, não uma.
+--
+-- O que este desenho NÃO resolve: a organização ainda é escolhida por quem
+-- chama. O banco não confere o token; a API resolve a organização a partir
+-- dele e passa o uuid. Quem tiver a credencial do executor lê agregados de
+-- qualquer organização — por isso ela mora só no servidor.
+--
+-- QUEM PODE EXECUTAR. Só `analytics_executor`, e só as oito públicas. As duas
+-- origens de EXECUTE (grant a PUBLIC na criação e o default privilege do
+-- Supabase a anon/authenticated/service_role) são revogadas; os auxiliares
+-- (`__janela`, `__rotulo`) ficam só com a dona.
 --
 -- O QUE NÃO FAZEM. Não aceitam SQL, nome de tabela, coluna ou expressão do
 -- cliente: os parâmetros são datas, um uuid de funil (conferido contra a
@@ -50727,17 +50747,17 @@ notify pgrst, 'reload schema';
 -- servidor, com `SET LOCAL statement_timeout` numa instrução ANTERIOR da mesma
 -- transação somente-leitura.
 --
--- Idempotente: só `create or replace function`, `create index if not exists`
--- e revoke/grant. Espelho no apêndice do `supabase/baseline.sql`.
-
--- ---------------------------------------------------------------------------
--- Índice da coorte de leads. As réguas de coorte filtram `crm_leads` por
--- `created_at` dentro da organização, e nenhum índice existente começa por
--- (organization_id, created_at): sem ele o plano lê a organização inteira.
--- Medido com volume sintético (relatório DSK-INT-03, seção de desempenho).
--- ---------------------------------------------------------------------------
-create index if not exists idx_crm_leads_org_created_at
-  on public.crm_leads (organization_id, created_at);
+-- SEM ÍNDICE NOVO (ajuste DSK-INT-03.1). A primeira versão criava
+-- `idx_crm_leads_org_created_at`; no volume sintético o ganho foi pequeno e
+-- nenhum no gargalo (`/funil`), e um `create index` sem `concurrently` dentro
+-- da transação da atualização trava a escrita em `crm_leads` enquanto dura.
+-- Fica para uma migration própria, se a medição numa cópia restaurada provar
+-- necessidade (DDL candidata no relatório DSK-INT-03.1).
+--
+-- Idempotente: papéis e schema criados só se faltarem, `create or replace`
+-- de função e de visão, revoke/grant. Funciona com o
+-- `postgres` do Supabase, que não é superusuário (provado na imagem
+-- supabase/postgres 17). Espelho no apêndice do `supabase/baseline.sql`.
 
 -- ---------------------------------------------------------------------------
 -- Janela [de, ate) no fuso da organização.
@@ -50748,7 +50768,7 @@ create or replace function public.fn_analytics__janela(
 returns table (fuso text, aviso text, de date, ate date, ini timestamptz, fim timestamptz)
 language plpgsql
 stable
-set search_path = public, pg_temp
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   v_fuso text;
@@ -50756,7 +50776,7 @@ declare
   v_ate date;
   v_de date;
 begin
-  select o.timezone into v_fuso from public.organizations o where o.id = p_org;
+  select o.timezone into v_fuso from analytics_privado.organizations o where o.id = p_org;
   if not found then
     raise exception 'analytics:organizacao_inexistente' using errcode = '22023';
   end if;
@@ -50783,7 +50803,7 @@ create or replace function public.fn_analytics__rotulo(p text)
 returns text
 language sql
 immutable
-set search_path = public, pg_temp
+set search_path = pg_catalog, public, pg_temp
 as $$
   select case
     when p is null or btrim(p) = '' then 'sem_origem'
@@ -50799,7 +50819,8 @@ create or replace function public.fn_analytics_saude(p_org uuid)
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   v_ultima timestamptz;
@@ -50811,16 +50832,19 @@ declare
   v_meta_ad bigint;
   v_meta_clid bigint;
 begin
-  if not exists (select 1 from public.organizations o where o.id = p_org) then
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
+  if not exists (select 1 from analytics_privado.organizations o where o.id = p_org) then
     raise exception 'analytics:organizacao_inexistente' using errcode = '22023';
   end if;
 
   select max(m.sent_at) into v_ultima
-  from public.messages m
+  from analytics_privado.messages m
   where m.organization_id = p_org and m.direction = 'inbound' and m.origem = 'ao_vivo';
 
   select min(e.created_at), count(*) into v_fila_mais_antiga, v_fila_pendentes
-  from public.event_log e
+  from analytics_privado.event_log e
   where e.organization_id = p_org and e.status = 'pending';
 
   select
@@ -50830,7 +50854,7 @@ begin
     count(*) filter (where l.source = 'meta_ads' and coalesce(l.source_metadata->>'ad_id', '') <> ''),
     count(*) filter (where l.source = 'meta_ads' and coalesce(l.source_metadata->>'ad_source_id', '') <> '')
   into v_leads, v_com_origem, v_meta, v_meta_ad, v_meta_clid
-  from public.crm_leads l
+  from analytics_privado.crm_leads l
   where l.organization_id = p_org and l.created_at >= now() - interval '90 days';
 
   return jsonb_build_object(
@@ -50860,7 +50884,8 @@ create or replace function public.fn_analytics_leads(
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
@@ -50870,6 +50895,9 @@ declare
   v_contatos bigint := null;
   v_passo interval;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   if p_granularidade not in ('total', 'dia', 'semana', 'mes') then
     raise exception 'analytics:granularidade_invalida' using errcode = '22023';
   end if;
@@ -50881,14 +50909,14 @@ begin
     raise exception 'analytics:granularidade_fina_demais' using errcode = '22023';
   end if;
   if p_funil is not null and not exists (
-    select 1 from public.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
+    select 1 from analytics_privado.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
   ) then
     return jsonb_build_object('erro', 'funil_inexistente');
   end if;
 
   with coorte as (
     select l.created_at, l.status, l.pipeline_id, l.source, l.source_metadata
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org
       and l.created_at >= j.ini and l.created_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
@@ -50902,7 +50930,7 @@ begin
 
   if p_funil is null then
     select count(*) into v_contatos
-    from public.contacts ct
+    from analytics_privado.contacts ct
     where ct.organization_id = p_org
       and ct.created_at >= j.ini and ct.created_at < j.fim
       and ct.is_merged_into is null;
@@ -50914,7 +50942,7 @@ begin
                                     else interval '1 month' end;
     with coorte as (
     select l.created_at, l.status, l.pipeline_id, l.source, l.source_metadata
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org
       and l.created_at >= j.ini and l.created_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
@@ -50948,7 +50976,7 @@ begin
   if p_agrupar_por is not null then
     with coorte as (
     select l.created_at, l.status, l.pipeline_id, l.source, l.source_metadata
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org
       and l.created_at >= j.ini and l.created_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
@@ -50990,7 +51018,7 @@ begin
     select jsonb_agg(jsonb_build_object(
              'chave', k.chave,
              'rotulo', case when p_agrupar_por = 'funil' and k.chave <> '__outros__'
-                            then (select p.name from public.crm_pipelines p
+                            then (select p.name from analytics_privado.crm_pipelines p
                                   where p.organization_id = p_org and p.id::text = k.chave)
                             else null end,
              'grupos_somados', case when k.chave = '__outros__' then k.grupos_somados else 1 end,
@@ -51018,7 +51046,8 @@ create or replace function public.fn_analytics_funil(p_org uuid, p_de date, p_at
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
@@ -51027,9 +51056,12 @@ declare
   v_movimento jsonb;
   v_tempos jsonb;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   select * into j from public.fn_analytics__janela(p_org, p_de, p_ate, 366);
   if p_funil is not null and not exists (
-    select 1 from public.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
+    select 1 from analytics_privado.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
   ) then
     return jsonb_build_object('erro', 'funil_inexistente');
   end if;
@@ -51043,14 +51075,14 @@ begin
   with
   etapas as (
     select s.id, s.pipeline_id, s.name, s.position, s.is_won, s.is_lost
-    from public.crm_stages s
+    from analytics_privado.crm_stages s
     where s.organization_id = p_org
   ),
   transicoes as (
     select a.lead_id, a.performed_at, a.id,
            nullif(coalesce(a.payload->>'from_stage_id', a.payload->>'de'), '') as de,
            nullif(coalesce(a.payload->>'to_stage_id', a.payload->>'para'), '') as para
-    from public.crm_lead_activities a
+    from analytics_privado.crm_lead_activities a
     where a.organization_id = p_org
       and a.type = 'stage_changed'
       and a.performed_at >= j.ini and a.performed_at < j.fim
@@ -51058,7 +51090,7 @@ begin
   ),
   leads_da_janela as (
     select l.id, l.pipeline_id, l.stage_id, l.created_at
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org
       and ((l.created_at >= j.ini and l.created_at < j.fim)
            or (l.closed_at >= j.ini and l.closed_at < j.fim))
@@ -51120,7 +51152,7 @@ begin
   ),
   em_escopo as (
     select p.id, p.name, p.position
-    from public.crm_pipelines p
+    from analytics_privado.crm_pipelines p
     where p.organization_id = p_org
       and p.id in (select pipeline_id from funis_vivos)
       and (p_funil is null or p.id = p_funil)
@@ -51156,15 +51188,15 @@ begin
   with
   coorte as (
     select l.id, l.pipeline_id, l.stage_id, l.status
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org
       and l.created_at >= j.ini and l.created_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
   ),
   config as (
     select p.id as pipeline_id, p.name, p.position, q.id as etapa_q, q.position as posicao_q
-    from public.crm_pipelines p
-    left join public.crm_stages q
+    from analytics_privado.crm_pipelines p
+    left join analytics_privado.crm_stages q
       on q.organization_id = p_org
      and q.pipeline_id = p.id
      and q.id::text = p.settings->'qualificacao'->>'stage_id'
@@ -51177,11 +51209,11 @@ begin
     from coorte c join config k on k.pipeline_id = c.pipeline_id
     where k.etapa_q is not null and (
       c.status = 'won'
-      or exists (select 1 from public.crm_stages s
+      or exists (select 1 from analytics_privado.crm_stages s
                  where s.organization_id = p_org and s.id = c.stage_id
                    and s.pipeline_id = k.pipeline_id and not s.is_lost and s.position >= k.posicao_q)
-      or exists (select 1 from public.crm_lead_activities a
-                 join public.crm_stages s
+      or exists (select 1 from analytics_privado.crm_lead_activities a
+                 join analytics_privado.crm_stages s
                    on s.organization_id = p_org and s.pipeline_id = k.pipeline_id and not s.is_lost
                   and s.position >= k.posicao_q
                   and s.id::text in (coalesce(a.payload->>'from_stage_id', a.payload->>'de'), coalesce(a.payload->>'to_stage_id', a.payload->>'para'))
@@ -51217,8 +51249,8 @@ begin
     select l.pipeline_id, p.name, p.position,
            count(*) filter (where l.status = 'won') as ganhos,
            count(*) filter (where l.status = 'lost') as perdidos
-    from public.crm_leads l
-    join public.crm_pipelines p on p.id = l.pipeline_id and p.organization_id = p_org
+    from analytics_privado.crm_leads l
+    join analytics_privado.crm_pipelines p on p.id = l.pipeline_id and p.organization_id = p_org
     where l.organization_id = p_org
       and l.closed_at >= j.ini and l.closed_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
@@ -51236,7 +51268,7 @@ begin
   -- saída vem antes, como o `<` estrito da régua).
   with eventos as (
     select a.lead_id, a.performed_at as t, x.etapa, x.saida
-    from public.crm_lead_activities a
+    from analytics_privado.crm_lead_activities a
     cross join lateral (values
       (nullif(coalesce(a.payload->>'from_stage_id', a.payload->>'de'), ''), true),
       (nullif(coalesce(a.payload->>'to_stage_id', a.payload->>'para'), ''), false)
@@ -51245,7 +51277,7 @@ begin
       and a.performed_at < j.fim
       and x.etapa is not null
       and a.lead_id in (
-        select b.lead_id from public.crm_lead_activities b
+        select b.lead_id from analytics_privado.crm_lead_activities b
         where b.organization_id = p_org and b.type = 'stage_changed'
           and b.performed_at >= j.ini and b.performed_at < j.fim)
   ),
@@ -51258,7 +51290,7 @@ begin
   medidas as (
     select m.etapa, extract(epoch from m.t - coalesce(m.entrou, l.created_at)) / 3600.0 as horas
     from marcados m
-    join public.crm_leads l on l.id = m.lead_id and l.organization_id = p_org
+    join analytics_privado.crm_leads l on l.id = m.lead_id and l.organization_id = p_org
     where m.saida and m.t >= j.ini and m.t < j.fim
   )
   select jsonb_agg(jsonb_build_object(
@@ -51273,7 +51305,7 @@ begin
     from medidas m where m.horas >= 0
     group by m.etapa
   ) x
-  join public.crm_stages e on e.id::text = x.etapa and e.organization_id = p_org
+  join analytics_privado.crm_stages e on e.id::text = x.etapa and e.organization_id = p_org
   where (p_funil is null or e.pipeline_id = p_funil);
 
   return jsonb_build_object(
@@ -51298,16 +51330,20 @@ create or replace function public.fn_analytics_perdas(
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
   v_linhas jsonb;
   v_funis jsonb;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   select * into j from public.fn_analytics__janela(p_org, p_de, p_ate, 366);
   if p_funil is not null and not exists (
-    select 1 from public.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
+    select 1 from analytics_privado.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
   ) then
     return jsonb_build_object('erro', 'funil_inexistente');
   end if;
@@ -51315,7 +51351,7 @@ begin
   with perdidos as (
     select l.pipeline_id, btrim(l.lost_reason) as motivo, l.lost_from_stage_id,
            coalesce(l.currency, '') as moeda, l.value_cents
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org and l.status = 'lost'
       and l.closed_at >= j.ini and l.closed_at < j.fim
       and (p_funil is null or l.pipeline_id = p_funil)
@@ -51323,7 +51359,7 @@ begin
   rotulos as (
     select p.id as pipeline_id,
            coalesce(array_agg(btrim(coalesce(r->>'label', r #>> '{}'))) filter (where r is not null), '{}') as lista
-    from public.crm_pipelines p
+    from analytics_privado.crm_pipelines p
     left join lateral jsonb_array_elements(
       case when jsonb_typeof(p.settings->'lost_reasons') = 'array' then p.settings->'lost_reasons' else '[]'::jsonb end
     ) r on true
@@ -51341,7 +51377,7 @@ begin
   select jsonb_agg(jsonb_build_object(
            'funil_id', g.pipeline_id, 'motivo', g.motivo,
            'etapa_de_origem_id', g.lost_from_stage_id,
-           'etapa_de_origem', (select s.name from public.crm_stages s
+           'etapa_de_origem', (select s.name from analytics_privado.crm_stages s
                                where s.organization_id = p_org and s.id = g.lost_from_stage_id),
            'moeda', nullif(g.moeda, ''), 'n', g.n, 'valor_cents', g.valor)
          order by g.n desc, g.motivo)
@@ -51358,7 +51394,7 @@ begin
   select jsonb_agg(jsonb_build_object('funil_id', p.id, 'funil', p.name,
                                       'lost_reasons', coalesce(p.settings->'lost_reasons', '[]'::jsonb)))
   into v_funis
-  from public.crm_pipelines p
+  from analytics_privado.crm_pipelines p
   where p.organization_id = p_org
     and p.id in (select (x->>'funil_id')::uuid from jsonb_array_elements(coalesce(v_linhas, '[]'::jsonb)) x);
 
@@ -51378,7 +51414,8 @@ create or replace function public.fn_analytics_atendimento_tempos(p_org uuid, p_
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
@@ -51386,20 +51423,23 @@ declare
   v_horas jsonb;
   v_total bigint;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   select * into j from public.fn_analytics__janela(p_org, p_de, p_ate, 366);
 
   with candidatas as (
     select distinct m.conversation_id
-    from public.messages m
+    from analytics_privado.messages m
     where m.organization_id = p_org and m.direction = 'inbound' and m.origem = 'ao_vivo'
       and m.sent_at >= j.ini and m.sent_at < j.fim
   ),
   primeiras as (
     select c.id,
-           (select min(m.sent_at) from public.messages m
+           (select min(m.sent_at) from analytics_privado.messages m
             where m.organization_id = p_org and m.conversation_id = c.id
               and m.direction = 'inbound' and m.origem = 'ao_vivo') as entrada
-    from public.conversations c
+    from analytics_privado.conversations c
     join candidatas k on k.conversation_id = c.id
     where c.organization_id = p_org and c.is_group is not true
   ),
@@ -51415,7 +51455,7 @@ begin
     from primeiras p
     left join lateral (
       select m.sent_via, m.sent_at
-      from public.messages m
+      from analytics_privado.messages m
       where m.organization_id = p_org and m.conversation_id = p.id
         and m.direction = 'outbound' and m.origem = 'ao_vivo'
         and coalesce(m.sent_via, '') <> 'system'
@@ -51462,17 +51502,21 @@ create or replace function public.fn_analytics_followup(p_org uuid, p_de date, p
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
   v_fluxos jsonb;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   select * into j from public.fn_analytics__janela(p_org, p_de, p_ate, 366);
 
   with base as (
     select e.pointer_id, e.status, e.outcome
-    from public.followup_enrollments e
+    from analytics_privado.followup_enrollments e
     where e.organization_id = p_org
       and e.started_at >= j.ini and e.started_at < j.fim
   ),
@@ -51492,7 +51536,7 @@ begin
   )
   select jsonb_agg(jsonb_build_object(
            'fluxo_id', a.pointer_id,
-           'fluxo', (select p.name from public.followup_flow_pointers p
+           'fluxo', (select p.name from analytics_privado.followup_flow_pointers p
                      where p.organization_id = p_org and p.id = a.pointer_id),
            'inscricoes', a.inscricoes, 'em_andamento', a.em_andamento, 'concluidas', a.concluidas,
            'canceladas', a.canceladas, 'com_falha', a.com_falha,
@@ -51508,7 +51552,7 @@ begin
     'janela', jsonb_build_object('de', j.de, 'ate', j.ate, 'fuso', j.fuso, 'aviso', j.aviso),
     'fluxos', coalesce(v_fluxos, '[]'::jsonb),
     'fluxos_omitidos', (select greatest(count(distinct e.pointer_id) - 30, 0)
-                        from public.followup_enrollments e
+                        from analytics_privado.followup_enrollments e
                         where e.organization_id = p_org
                           and e.started_at >= j.ini and e.started_at < j.fim)
   );
@@ -51522,20 +51566,24 @@ create or replace function public.fn_analytics_pendencias(p_org uuid, p_dias_par
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   v_conversas jsonb;
   v_etapas jsonb;
 begin
-  if not exists (select 1 from public.organizations o where o.id = p_org) then
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
+  if not exists (select 1 from analytics_privado.organizations o where o.id = p_org) then
     raise exception 'analytics:organizacao_inexistente' using errcode = '22023';
   end if;
   if p_dias_parado is null or p_dias_parado < 1 or p_dias_parado > 90 then
     raise exception 'analytics:dias_parado_invalido' using errcode = '22023';
   end if;
   if p_funil is not null and not exists (
-    select 1 from public.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
+    select 1 from analytics_privado.crm_pipelines p where p.id = p_funil and p.organization_id = p_org
   ) then
     return jsonb_build_object('erro', 'funil_inexistente');
   end if;
@@ -51552,7 +51600,7 @@ begin
     select case when c.last_inbound_at is not null
                  and (c.last_outbound_at is null or c.last_outbound_at < c.last_inbound_at)
                 then greatest(now() - c.last_inbound_at, interval '0') end as espera
-    from public.conversations c
+    from analytics_privado.conversations c
     where c.organization_id = p_org
       and c.is_group is not true
       and c.status in ('open', 'pending', 'claimed', 'ai_handling')
@@ -51560,7 +51608,7 @@ begin
 
   with abertos as (
     select l.stage_id, coalesce(l.stage_changed_at, l.created_at) as desde
-    from public.crm_leads l
+    from analytics_privado.crm_leads l
     where l.organization_id = p_org and l.status = 'open'
       and (p_funil is null or l.pipeline_id = p_funil)
   )
@@ -51575,13 +51623,13 @@ begin
     select a.stage_id, count(*) as abertos,
            count(*) filter (where a.desde < now() - make_interval(days => p_dias_parado)) as parados,
            count(*) filter (where a.desde < now() - make_interval(hours => (
-              select coalesce(st.expected_duration_hours, 0)::int from public.crm_stages st
+              select coalesce(st.expected_duration_hours, 0)::int from analytics_privado.crm_stages st
               where st.id = a.stage_id and st.organization_id = p_org))) as acima
     from abertos a group by a.stage_id
     order by count(*) desc
     limit 200
   ) x
-  join public.crm_stages s on s.id = x.stage_id and s.organization_id = p_org;
+  join analytics_privado.crm_stages s on s.id = x.stage_id and s.organization_id = p_org;
 
   return jsonb_build_object(
     'medido_em', now(),
@@ -51600,13 +51648,17 @@ create or replace function public.fn_analytics_matriculas(p_org uuid, p_de date,
 returns jsonb
 language plpgsql
 stable
-set search_path = public, pg_temp
+security definer
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   j record;
   v_total jsonb;
   v_por_origem jsonb;
 begin
+  -- A organização que a RLS do dono destas funções enxerga (defesa em
+  -- profundidade: o filtro explícito por p_org continua em toda tabela).
+  perform set_config('analytics.organizacao', coalesce(p_org::text, ''), true);
   select * into j from public.fn_analytics__janela(p_org, p_de, p_ate, 366);
 
   with base as (
@@ -51614,8 +51666,8 @@ begin
            case when pm.lead_id is null then 'sem_lead'
                 when l.id is null then 'lead_indisponivel'
                 else public.fn_analytics__rotulo(l.source) end as origem_do_lead
-    from public.pre_matriculas pm
-    left join public.crm_leads l on l.id = pm.lead_id and l.organization_id = p_org
+    from analytics_privado.pre_matriculas pm
+    left join analytics_privado.crm_leads l on l.id = pm.lead_id and l.organization_id = p_org
     where pm.organization_id = p_org
       and pm.created_at >= j.ini and pm.created_at < j.fim
   )
@@ -51647,9 +51699,8 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Ninguém além do dono executa. As duas origens de EXECUTE (grant a PUBLIC na
--- criação e o default privilege do Supabase a anon/authenticated/service_role)
--- são revogadas.
+-- As duas origens de EXECUTE (grant a PUBLIC na criação e o default privilege
+-- do Supabase a anon/authenticated/service_role) são revogadas.
 -- ---------------------------------------------------------------------------
 revoke execute on function public.fn_analytics__janela(uuid, date, date, integer) from public, anon, authenticated, service_role;
 revoke execute on function public.fn_analytics__rotulo(text) from public, anon, authenticated, service_role;
@@ -51661,6 +51712,10 @@ revoke execute on function public.fn_analytics_atendimento_tempos(uuid, date, da
 revoke execute on function public.fn_analytics_followup(uuid, date, date) from public, anon, authenticated, service_role;
 revoke execute on function public.fn_analytics_pendencias(uuid, integer, uuid) from public, anon, authenticated, service_role;
 revoke execute on function public.fn_analytics_matriculas(uuid, date, date) from public, anon, authenticated, service_role;
+
+-- (A segunda parte da 8008 — papéis, schema privado com as visões e posse
+-- das funções — está no bloco "API Analytics: identidades dedicadas", perto do
+-- fim do arquivo: as visões citam colunas que só nascem mais abaixo, como `crm_leads.lost_from_stage_id` (migration 0426).)
 
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
@@ -54680,6 +54735,149 @@ create policy voip_trunk_settings_admin_delete on public.voip_trunk_settings
     organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'admin')
   );
+
+
+-- ---- API Analytics: identidades dedicadas (migration 8008, segunda parte) ----
+-- Aqui, e não junto das funções, porque as visões citam colunas que têm de
+-- existir, e algumas nascem abaixo da primeira parte. Não cria função (a
+-- VARREDURA anon fica acima de propósito) nem concede nada a anon.
+-- ---------------------------------------------------------------------------
+-- Identidades dedicadas (ajuste DSK-INT-03.1).
+--
+-- Papéis são do CLUSTER, não do banco: criados só se faltarem, sem senha e sem
+-- login. SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB e REPLICATION ficam negados
+-- na criação; o teste de banco confere os atributos efetivos.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'analytics_leitor') then
+    create role analytics_leitor nologin nosuperuser nocreatedb nocreaterole
+      noinherit noreplication nobypassrls;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'analytics_executor') then
+    create role analytics_executor nologin nosuperuser nocreatedb nocreaterole
+      noinherit noreplication nobypassrls connection limit 4;
+  end if;
+end
+$$;
+
+-- Limites do executor, no PAPEL (valem em toda conexão dele, antes de qualquer
+-- instrução). O servidor ainda arma `set local statement_timeout` por
+-- transação — é ele que cancela de verdade; estes são o piso se algo chamar
+-- fora do caminho de `lib/analytics/banco.ts`.
+alter role analytics_executor connection limit 4;
+alter role analytics_executor set statement_timeout = '5s';
+alter role analytics_executor set lock_timeout = '1s';
+alter role analytics_executor set idle_in_transaction_session_timeout = '15s';
+alter role analytics_executor set default_transaction_read_only = on;
+
+-- O `postgres` do Supabase não é superusuário: para transferir a posse das
+-- funções ele precisa poder assumir o papel novo (PG16+ dá ao criador só ADMIN).
+grant analytics_leitor to current_user;
+
+-- ---------------------------------------------------------------------------
+-- O que a dona das funções enxerga: VISÕES num schema privado, nunca as tabelas.
+--
+-- Por que visão e não regra de RLS para `analytics_leitor`: as tabelas têm
+-- regras `TO public` (fn_user_org_ids, fn_escopo_de_conversas, fn_can_view_lead
+-- e outras) que valem para QUALQUER papel sem BYPASSRLS — a dona teria de
+-- receber EXECUTE nessas sete funções, USAGE em `auth` e colunas a mais, e cada
+-- leitura pagaria um EXISTS por linha. BYPASSRLS também não serve: no Supabase
+-- o `postgres` não é superusuário e, até o pg15, não consegue concedê-lo.
+--
+-- Cada visão: só as colunas que as funções usam (nada de nome, telefone,
+-- e-mail, texto de mensagem, CPF) e só as linhas da organização que a função
+-- armou em `analytics.organizacao` — sem o valor, nenhuma linha (fail-closed).
+-- Dona das visões: o dono das tabelas (quem aplica o baseline), então a leitura
+-- não passa pelas regras de RLS do produto, que não fariam sentido sem usuário.
+-- Sem `security_barrier`: quem consulta as visões é só o SQL fixo das funções
+-- (a dona não tem login), e a barreira impediria o planejador de empurrar os
+-- filtros de data e tipo para dentro do índice.
+--
+-- O schema não é exposto pelo PostgREST (só `public` e `graphql_public` são) e
+-- PUBLIC, anon, authenticated e service_role não têm USAGE nele.
+-- ---------------------------------------------------------------------------
+create schema if not exists analytics_privado;
+revoke all on schema analytics_privado from public;
+
+create or replace view analytics_privado.organizations as
+  select id, timezone
+  from public.organizations
+  where id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.crm_pipelines as
+  select id, organization_id, name, position, settings
+  from public.crm_pipelines
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.crm_stages as
+  select id, organization_id, pipeline_id, name, position, is_won, is_lost, expected_duration_hours
+  from public.crm_stages
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.crm_leads as
+  select id, organization_id, pipeline_id, stage_id, status, source, source_metadata, created_at, closed_at, stage_changed_at, lost_reason, lost_from_stage_id, currency, value_cents
+  from public.crm_leads
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.crm_lead_activities as
+  select id, organization_id, lead_id, type, performed_at, payload
+  from public.crm_lead_activities
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.contacts as
+  select organization_id, created_at, is_merged_into
+  from public.contacts
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.conversations as
+  select id, organization_id, is_group, status, last_inbound_at, last_outbound_at
+  from public.conversations
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.messages as
+  select id, organization_id, conversation_id, direction, origem, sent_via, sent_at
+  from public.messages
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.event_log as
+  select organization_id, status, created_at
+  from public.event_log
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.followup_enrollments as
+  select organization_id, pointer_id, status, outcome, started_at
+  from public.followup_enrollments
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.followup_flow_pointers as
+  select id, organization_id, name
+  from public.followup_flow_pointers
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+create or replace view analytics_privado.pre_matriculas as
+  select organization_id, lead_id, status, origem, created_at
+  from public.pre_matriculas
+  where organization_id = (select nullif(current_setting('analytics.organizacao', true), '')::uuid);
+
+revoke all on all tables in schema analytics_privado from public, anon, authenticated, service_role;
+grant usage on schema analytics_privado to analytics_leitor;
+grant select on all tables in schema analytics_privado to analytics_leitor;
+
+-- Posse: a dona precisa de CREATE no schema só no instante da troca (regra do
+-- ALTER ... OWNER); o privilégio sai logo em seguida.
+grant create on schema public to analytics_leitor;
+alter function public.fn_analytics__janela(uuid, date, date, integer) owner to analytics_leitor;
+alter function public.fn_analytics__rotulo(text) owner to analytics_leitor;
+alter function public.fn_analytics_saude(uuid) owner to analytics_leitor;
+alter function public.fn_analytics_leads(uuid, date, date, text, text, uuid) owner to analytics_leitor;
+alter function public.fn_analytics_funil(uuid, date, date, uuid) owner to analytics_leitor;
+alter function public.fn_analytics_perdas(uuid, date, date, uuid, text[]) owner to analytics_leitor;
+alter function public.fn_analytics_atendimento_tempos(uuid, date, date) owner to analytics_leitor;
+alter function public.fn_analytics_followup(uuid, date, date) owner to analytics_leitor;
+alter function public.fn_analytics_pendencias(uuid, integer, uuid) owner to analytics_leitor;
+alter function public.fn_analytics_matriculas(uuid, date, date) owner to analytics_leitor;
+revoke create on schema public from analytics_leitor;
+
+-- O executor alcança as oito públicas e nada mais.
+grant usage on schema public to analytics_executor;
+grant execute on function public.fn_analytics_saude(uuid) to analytics_executor;
+grant execute on function public.fn_analytics_leads(uuid, date, date, text, text, uuid) to analytics_executor;
+grant execute on function public.fn_analytics_funil(uuid, date, date, uuid) to analytics_executor;
+grant execute on function public.fn_analytics_perdas(uuid, date, date, uuid, text[]) to analytics_executor;
+grant execute on function public.fn_analytics_atendimento_tempos(uuid, date, date) to analytics_executor;
+grant execute on function public.fn_analytics_followup(uuid, date, date) to analytics_executor;
+grant execute on function public.fn_analytics_pendencias(uuid, integer, uuid) to analytics_executor;
+grant execute on function public.fn_analytics_matriculas(uuid, date, date) to analytics_executor;
 
 
 -- ---- proteção sob o `ensure_rls`, DEPOIS de toda policy do arquivo (migration 0521) ----

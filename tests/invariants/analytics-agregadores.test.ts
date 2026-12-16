@@ -10,7 +10,13 @@
  *  2. SEM DADO PESSOAL: nenhum marcador-isca (nome, telefone, e-mail, CPF,
  *     título, observação, motivo livre, curso) aparece em saída nenhuma.
  *  3. PERMISSÕES: nenhuma `fn_analytics_*` é executável por anon,
- *     authenticated nem service_role, e nenhuma é security definer.
+ *     authenticated nem service_role. As oito públicas são SECURITY DEFINER da
+ *     dona restrita `analytics_leitor`, e só `analytics_executor` as executa.
+ *  3b. IDENTIDADE DEDICADA (DSK-INT-03.1): TODA chamada deste arquivo sai pelo
+ *     executor, que não lê tabela, não escreve, não assume outro papel e não
+ *     alcança função nem schema fora das oito; a dona lê só visões presas a
+ *     colunas e a UMA organização por transação; e o dono do banco é recusado
+ *     pelo pool.
  *  4. RÉGUAS: coorte ≠ movimento; lead reaberto; movimentos repetidos; período
  *     vazio e denominador zero; qualificação sem configuração → indisponível.
  *  5. SUPRESSÃO sobre a saída REAL dos montadores (nenhuma contagem 1..4).
@@ -22,7 +28,16 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { agregar, ErroDaFonte, executarComTeto, usarPoolParaTeste } from "@/lib/analytics/banco";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  agregar,
+  conferirIdentidade,
+  ErroDaFonte,
+  executarComTeto,
+  usarPoolParaTeste,
+} from "@/lib/analytics/banco";
 import {
   montarFollowup,
   montarFunil,
@@ -49,6 +64,7 @@ import {
   SEMENTE_SQL,
 } from "../fixtures/analytics-semente";
 
+/** O dono do banco: só semeia e lê o catálogo. Nenhum agregador sai por ele. */
 const pool = new pg.Pool({
   host: "127.0.0.1",
   port: Number(process.env.TEST_DB_PORT ?? 54329),
@@ -57,6 +73,49 @@ const pool = new pg.Pool({
   database: "postgres",
   max: 3,
 });
+
+/**
+ * A identidade da API. O papel nasce NOLOGIN (a migration não carrega senha);
+ * o teste liga o login com uma senha descartável, como o operador faria, e
+ * devolve NOLOGIN no fim — papel é do cluster, não do banco do teste.
+ */
+const SENHA_DO_TESTE = "somente-o-postgres-descartavel";
+const executor = new pg.Pool({
+  host: "127.0.0.1",
+  port: Number(process.env.TEST_DB_PORT ?? 54329),
+  user: "analytics_executor",
+  password: SENHA_DO_TESTE,
+  database: "postgres",
+  max: 2,
+});
+
+const PUBLICAS = [
+  "fn_analytics_atendimento_tempos(uuid,date,date)",
+  "fn_analytics_followup(uuid,date,date)",
+  "fn_analytics_funil(uuid,date,date,uuid)",
+  "fn_analytics_leads(uuid,date,date,text,text,uuid)",
+  "fn_analytics_matriculas(uuid,date,date)",
+  "fn_analytics_pendencias(uuid,integer,uuid)",
+  "fn_analytics_perdas(uuid,date,date,uuid,text[])",
+  "fn_analytics_saude(uuid)",
+];
+
+/** Erro do Postgres como o executor o recebe (código e mensagem), nunca resultado. */
+async function comoExecutor(sql: string): Promise<{ code?: string; message?: string }> {
+  const c = await executor.connect();
+  try {
+    await c.query("begin read write");
+    await c.query(sql);
+    await c.query("rollback");
+    return {};
+  } catch (err) {
+    await c.query("rollback").catch(() => undefined);
+    const e = err as { code?: string; message?: string };
+    return { code: e.code, message: e.message };
+  } finally {
+    c.release();
+  }
+}
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const { de, ate } = JANELA;
@@ -128,7 +187,8 @@ beforeAll(async () => {
   } finally {
     c.release();
   }
-  usarPoolParaTeste(pool);
+  await pool.query(`alter role analytics_executor login password '${SENHA_DO_TESTE}'`);
+  usarPoolParaTeste(executor);
   brutosA = await brutosDe(ORG_A);
   brutosB = await brutosDe(ORG_B);
   const r = await pool.query<{ id: string }>(
@@ -142,6 +202,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   usarPoolParaTeste(null);
+  await executor.end();
+  await pool.query("alter role analytics_executor nologin password null");
   await pool.end();
 });
 
@@ -223,32 +285,44 @@ describe("sem dado pessoal", () => {
 });
 
 describe("permissões SQL", () => {
-  it("nenhuma fn_analytics_* executável por anon, authenticated ou service_role; nenhuma security definer", async () => {
+  it("nenhuma fn_analytics_* executável por anon, authenticated, service_role ou PUBLIC; só o executor, só as oito", async () => {
     const r = await pool.query<{
       fn: string;
       anon: boolean;
       auth: boolean;
       svc: boolean;
       pub: boolean;
+      exec: boolean;
       definer: boolean;
+      dono: string;
+      cfg: string;
     }>(`
-      select p.oid::regprocedure::text as fn,
+      select replace(p.oid::regprocedure::text, ' ', '') as fn,
              has_function_privilege('anon', p.oid, 'execute') as anon,
              has_function_privilege('authenticated', p.oid, 'execute') as auth,
              has_function_privilege('service_role', p.oid, 'execute') as svc,
              coalesce(p.proacl::text ~ '(^\\{|,)=X/', true) as pub, -- grant a PUBLIC; acl nula = padrão (PUBLIC executa)
-             p.prosecdef as definer
+             has_function_privilege('analytics_executor', p.oid, 'execute') as exec,
+             p.prosecdef as definer,
+             pg_get_userbyid(p.proowner) as dono,
+             array_to_string(p.proconfig, ',') as cfg
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'fn\\_analytics%'`);
     expect(r.rows.length).toBe(10);
-    for (const f of r.rows)
+    for (const f of r.rows) {
+      const publica = PUBLICAS.includes(f.fn);
       expect(f, f.fn).toMatchObject({
         anon: false,
         auth: false,
         svc: false,
         pub: false,
-        definer: false,
+        exec: publica,
+        // Auxiliares são INVOKER: chamadas de dentro de uma definer, já rodam como a dona.
+        definer: publica,
+        dono: "analytics_leitor",
+        cfg: "search_path=pg_catalog, public, pg_temp",
       });
+    }
   });
 
   it("nenhuma usa SQL dinâmico (execute/format) nem recebe nome de tabela ou coluna", async () => {
@@ -387,7 +461,7 @@ describe("cancelamento efetivo", () => {
 
   it("o teto da transação cancela no servidor e não deixa backend rodando", async () => {
     const t0 = Date.now();
-    await expect(executarComTeto(pool, "select pg_sleep(3)", [], 300)).rejects.toMatchObject({
+    await expect(executarComTeto(executor, "select pg_sleep(3)", [], 300)).rejects.toMatchObject({
       tipo: "tempo_esgotado",
     });
     expect(Date.now() - t0).toBeLessThan(2_000);
@@ -412,13 +486,206 @@ describe("cancelamento efetivo", () => {
 
   it("o agregador real respeita o teto (ErroDaFonte, nunca resultado parcial)", async () => {
     const erro = await executarComTeto(
-      pool,
+      executor,
       "select public.fn_analytics_saude($1::uuid), pg_sleep(2)",
       [ORG_A],
       200,
     ).catch((e) => e);
     expect(erro).toBeInstanceOf(ErroDaFonte);
     expect(erro.tipo).toBe("tempo_esgotado");
+  });
+});
+
+describe("identidade dedicada (DSK-INT-03.1)", () => {
+  it("os dois papéis: sem superusuário, BYPASSRLS, CREATEROLE, CREATEDB nem REPLICATION; a dona sem login; o executor com limites próprios", async () => {
+    const r = await pool.query<Record<string, unknown>>(`
+      select rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication,
+             rolconnlimit, array_to_string(rolconfig, ',') as cfg
+        from pg_roles where rolname in ('analytics_leitor', 'analytics_executor') order by rolname`);
+    expect(r.rows).toHaveLength(2);
+    for (const papel of r.rows)
+      expect(papel, String(papel.rolname)).toMatchObject({
+        rolsuper: false,
+        rolbypassrls: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolreplication: false,
+      });
+    const leitor = await pool.query(
+      "select rolcanlogin from pg_roles where rolname = 'analytics_leitor'",
+    );
+    expect(leitor.rows[0]?.rolcanlogin).toBe(false);
+    const exec = r.rows.find((x) => x.rolname === "analytics_executor");
+    expect(exec?.rolconnlimit).toBe(4);
+    expect(String(exec?.cfg)).toMatch(/statement_timeout=5s/);
+    expect(String(exec?.cfg)).toMatch(/lock_timeout=1s/);
+    expect(String(exec?.cfg)).toMatch(/default_transaction_read_only=on/);
+    // Ninguém é membro do executor nem o executor é membro de ninguém: não herda poder.
+    const membros = await pool.query(`
+      select 1 from pg_auth_members a
+       where a.member = 'analytics_executor'::regrole or a.roleid = 'analytics_executor'::regrole`);
+    expect(membros.rowCount).toBe(0);
+  });
+
+  it("o executor não alcança relação, coluna nem sequência de schema nenhum; nem USAGE no schema privado", async () => {
+    const r = await pool.query<{ rel: string }>(`
+      select n.nspname || '.' || c.relname as rel
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'
+         and case when c.relkind = 'S'
+                  then has_sequence_privilege('analytics_executor', c.oid, 'usage,select,update')
+                  when c.relkind in ('r', 'v', 'm', 'p', 'f')
+                  then has_table_privilege('analytics_executor', c.oid,
+                         'select,insert,update,delete,truncate,references,trigger')
+                    or has_any_column_privilege('analytics_executor', c.oid, 'select,insert,update,references')
+                  else false end`);
+    expect(r.rows.map((x) => x.rel)).toEqual([]);
+    const s2 = await pool.query(`
+      select has_schema_privilege('analytics_executor', 'analytics_privado', 'usage') as privado,
+             has_schema_privilege('analytics_executor', 'public', 'create') as cria`);
+    expect(s2.rows[0]).toEqual({ privado: false, cria: false });
+  });
+
+  it("entre as SECURITY DEFINER do banco, o executor executa só as oito", async () => {
+    const r = await pool.query<{ fn: string }>(`
+      select replace(p.oid::regprocedure::text, ' ', '') as fn
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where p.prosecdef and n.nspname not in ('pg_catalog', 'information_schema')
+         and has_function_privilege('analytics_executor', p.oid, 'execute') order by 1`);
+    expect(r.rows.map((x) => x.fn)).toEqual(PUBLICAS);
+  });
+
+  it("a dona lê só as visões do schema privado — nenhuma tabela, nenhuma escrita", async () => {
+    const tabelas = await pool.query<{ rel: string }>(`
+      select n.nspname || '.' || c.relname as rel
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname not in ('pg_catalog', 'information_schema', 'analytics_privado')
+         and n.nspname not like 'pg_toast%' and c.relkind in ('r', 'v', 'm', 'p', 'f')
+         and (has_table_privilege('analytics_leitor', c.oid, 'select,insert,update,delete,truncate,references,trigger')
+              or has_any_column_privilege('analytics_leitor', c.oid, 'select,insert,update,references'))`);
+    expect(tabelas.rows.map((x) => x.rel)).toEqual([]);
+    const visoes = await pool.query<{ rel: string; kind: string; escreve: boolean }>(`
+      select c.relname as rel, c.relkind::text as kind,
+             has_table_privilege('analytics_leitor', c.oid, 'insert,update,delete,truncate') as escreve
+        from pg_class c where c.relnamespace = 'analytics_privado'::regnamespace order by 1`);
+    expect(visoes.rows.every((v) => v.kind === "v" && !v.escreve)).toBe(true);
+    expect(visoes.rows).toHaveLength(12);
+  });
+
+  it("nenhuma visão expõe coluna pessoal (nome, telefone, e-mail, CPF, texto, observação)", async () => {
+    const r = await pool.query<{ col: string }>(`
+      select c.relname || '.' || a.attname as col
+        from pg_attribute a join pg_class c on c.oid = a.attrelid
+       where c.relnamespace = 'analytics_privado'::regnamespace and a.attnum > 0
+         and a.attname ~ '(^|_)(name|nome|phone|telefone|email|cpf|body|text|texto|content|notes|observ|title|titulo|custom_fields|wa_id|push_name)($|_)'
+         and not (c.relname in ('crm_pipelines', 'crm_stages', 'followup_flow_pointers') and a.attname = 'name')`);
+    // `name` de funil, etapa e fluxo é rótulo de configuração, publicado de propósito (D-definições).
+    expect(r.rows.map((x) => x.col)).toEqual([]);
+  });
+
+  it("o executor é recusado ao ler tabela, ler o schema privado, escrever, assumir outro papel ou chamar outra função", async () => {
+    const casos: Array<[string, RegExp]> = [
+      ["select count(*) from public.crm_leads", /permission denied for table crm_leads/],
+      ["select name from public.contacts limit 1", /permission denied for table contacts/],
+      [
+        "select count(*) from analytics_privado.crm_leads",
+        /permission denied for schema analytics_privado/,
+      ],
+      [
+        `insert into public.event_log (organization_id) values ('${ORG_A}')`,
+        /permission denied for table event_log/,
+      ],
+      ["update public.contacts set name = 'x'", /permission denied for table contacts/],
+      ["delete from public.messages", /permission denied for table messages/],
+      ["create table public.x_analytics (id int)", /permission denied for schema public/],
+      ["set role analytics_leitor", /permission denied to set role/],
+      ["set role postgres", /permission denied to set role/],
+      [
+        `select * from public.fn_analytics__janela('${ORG_A}', null, null, 30)`,
+        /permission denied for function fn_analytics__janela/,
+      ],
+      ["select public.fn_user_org_ids()", /permission denied for function fn_user_org_ids/],
+    ];
+    for (const [sql, esperado] of casos) {
+      const r = await comoExecutor(sql);
+      expect(r.code, sql).toBe("42501");
+      expect(r.message, sql).toMatch(esperado);
+    }
+  });
+
+  it("a conexão do executor nasce somente-leitura e com os limites do papel", async () => {
+    const r = await executor.query<Record<string, string>>(`
+      select current_user as quem, current_setting('default_transaction_read_only') as ro,
+             current_setting('statement_timeout') as st, current_setting('lock_timeout') as lt`);
+    expect(r.rows[0]).toEqual({ quem: "analytics_executor", ro: "on", st: "5s", lt: "1s" });
+    const c = await executor.connect();
+    try {
+      const erro = await c.query("create temporary table t_analytics (id int)").catch((e) => e);
+      expect(erro.code).toBe("25006"); // read_only_sql_transaction
+    } finally {
+      c.release();
+    }
+  });
+
+  it("a visão devolve só a organização armada na transação — e nada sem ela (defesa sem o filtro explícito)", async () => {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role analytics_leitor");
+      const semNada = await c.query("select count(*)::int as n from analytics_privado.crm_leads");
+      expect(semNada.rows[0]?.n).toBe(0);
+      await c.query("select set_config('analytics.organizacao', $1, true)", [ORG_A]);
+      // Consulta SEM `where organization_id` — o que um filtro esquecido faria:
+      const orgs = await c.query<{ o: string }>(
+        "select distinct organization_id::text as o from analytics_privado.crm_leads",
+      );
+      expect(orgs.rows.map((x) => x.o)).toEqual([ORG_A]);
+      const deB = await c.query(
+        "select count(*)::int as n from analytics_privado.crm_leads where organization_id = $1",
+        [ORG_B],
+      );
+      expect(deB.rows[0]?.n).toBe(0);
+      const tabela = await c.query("select count(*) from public.crm_leads").catch((e) => e);
+      expect(tabela.code).toBe("42501");
+    } finally {
+      await c.query("rollback").catch(() => undefined);
+      c.release();
+    }
+  });
+
+  it("o pool recusa identidade privilegiada (o dono do banco) e aceita o executor", async () => {
+    const recusa = await conferirIdentidade(pool).catch((e) => e);
+    expect(recusa).toBeInstanceOf(ErroDaFonte);
+    expect(recusa.detalhe).toBe("identidade_privilegiada");
+    await expect(conferirIdentidade(executor)).resolves.toBeUndefined();
+  });
+
+  it("as respostas pelo executor são as mesmas das fixtures publicadas (contrato 0.2.0)", async () => {
+    // Fixtures geradas ANTES da identidade dedicada (commit a01c1cf8cb). Fora as
+    // que dependem do relógio (`/saude` e `/pendencias` são fotografia do agora).
+    const fixture = JSON.parse(
+      readFileSync(join(process.cwd(), "tests", "fixtures", "analytics-brutos.json"), "utf8"),
+    ) as Record<"A" | "B", Record<string, Record<string, unknown>>>;
+    const sem = (x: unknown) =>
+      JSON.parse(JSON.stringify(x, (k, v) => (k === "medido_em" ? 0 : v)));
+    for (const [rotulo, org] of [
+      ["A", ORG_A],
+      ["B", ORG_B],
+    ] as const) {
+      const f = fixture[rotulo];
+      const pares: Array<[string, Promise<Record<string, unknown>>]> = [
+        ["leads_total_origem", agregar("leads", org, [de, ate, "total", "origem", null])],
+        ["leads_semana_funil", agregar("leads", org, [de, ate, "semana", "funil", null])],
+        ["leads_total_anuncio", agregar("leads", org, [de, ate, "total", "anuncio", null])],
+        ["funil", agregar("funil", org, [de, ate, null])],
+        ["perdas", agregar("perdas", org, [de, ate, null, CANONICOS])],
+        ["atendimento_tempos", agregar("atendimento_tempos", org, [de, ate])],
+        ["followup", agregar("followup", org, [de, ate])],
+        ["matriculas", agregar("matriculas", org, [de, ate])],
+      ];
+      for (const [nome, p] of pares)
+        expect(sem(await p), `${rotulo}.${nome}`).toEqual(sem(f[nome]));
+    }
   });
 });
 

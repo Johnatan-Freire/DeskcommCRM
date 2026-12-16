@@ -177,6 +177,16 @@ const schema = z.object({
    * (issue #192). Vigiado por `tests/unit/env-ddl-fora-do-app.test.ts`.
    */
   SUPABASE_DB_ADMIN_URL: z.string().optional().default(""),
+  /**
+   * A conexão da API Analytics (`lib/analytics/banco.ts`): o papel
+   * `analytics_executor` da migration 8008, que só executa as oito funções
+   * agregadoras e não lê tabela nenhuma. Opcional — vazia, só os endpoints
+   * `/api/v1/analytics/*` respondem 503; o resto do CRM não usa. NUNCA aponte
+   * para o dono do banco nem para `SUPABASE_DB_URL`: o pool confere a identidade
+   * e recusa papel que lê tabelas. Fica só no servidor; nenhum consumidor da API
+   * a recebe.
+   */
+  ANALYTICS_DB_URL: z.string().optional().default(""),
 
   // WAHA
   WAHA_API_BASE_URL: required("WAHA_API_BASE_URL"),
