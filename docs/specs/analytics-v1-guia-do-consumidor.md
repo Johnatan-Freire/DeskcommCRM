@@ -93,7 +93,7 @@ denominador, exclusões, limitações e se bate com alguma tela do CRM (`compara
 | 429 | `rate_limited` | sim | cota |
 | 503 | `analytics_consulta_excedeu_tempo` | 60 | a consulta passou de 5 s e foi cancelada no servidor; tente um período menor |
 | 503 | `analytics_ocupado` | 5 | concorrência esgotada |
-| 503 | `analytics_fonte_indisponivel` | 30 | banco fora do ar |
+| 503 | `analytics_fonte_indisponivel` | 30 | banco fora do ar, ou a instalação ainda não configurou o acesso de análise (ou o configurou com um acesso privilegiado, que a API recusa): é com quem opera a instalação, não com o consumidor |
 | 503 | `analytics_limite_indisponivel` | 30 | armazenamento da cota fora do ar |
 
 Erro nunca vira zero e nunca entra no cache.
