@@ -18,13 +18,15 @@
  * aceita os dois formatos.
  *
  * O que NÃO se mede aqui: validação contra o meta-schema oficial do OpenAPI 3.1
- * (não há validador como dependência direta do projeto).
+ * (não há validador como dependência direta do projeto). Ela foi feita à parte,
+ * com `npx @redocly/cli lint`, e o resultado está no relatório da fase 2.
  */
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { VERSAO_DA_API_ANALYTICS } from "@/lib/analytics/versao";
+import { MOTIVOS_DA_AUSENCIA } from "@/lib/analytics/medida";
+import { ENDPOINTS_IMPLEMENTADOS, VERSAO_DA_API_ANALYTICS } from "@/lib/analytics/versao";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { ESCOPOS_DE_ANALYTICS } from "@/lib/auth/escopos-de-token";
 import { isPublicPath } from "@/lib/auth/public-paths";
@@ -63,7 +65,7 @@ describe("contrato OpenAPI da API Analytics", () => {
 
   it("paths = implementados: rota existe e o proxy deixa o bearer chegar", () => {
     const caminhos = Object.keys(doc.paths).sort();
-    expect(caminhos).toEqual(["/definicoes", "/saude"]);
+    expect(caminhos).toEqual([...ENDPOINTS_IMPLEMENTADOS].sort());
     for (const c of caminhos) {
       expect(existsSync(`app/api/v1/analytics${c}/route.ts`), c).toBe(true);
       expect(isPublicPath(`/api/v1/analytics${c}`), c).toBe(true);
@@ -104,8 +106,30 @@ describe("contrato OpenAPI da API Analytics", () => {
   it("vocabulário de ausência e escopos iguais aos do código", async () => {
     const aus = doc.components.schemas.Ausencia.properties;
     expect(aus.disponibilidade.enum.sort()).toEqual(["indisponivel", "inexistente", "nao_aplicavel", "suprimido"]);
-    const fonte = readFileSync("lib/analytics/medida.ts", "utf8");
-    for (const m of aus.motivo.enum as string[]) expect(fonte, m).toContain(`"${m}"`);
+    expect([...aus.motivo.enum].sort()).toEqual([...MOTIVOS_DA_AUSENCIA].sort());
     expect(doc.components.schemas.EscopoDeAnalytics.enum).toEqual([...ESCOPOS_DE_ANALYTICS]);
+  });
+
+  it("toda operação de dado declara escopo, custo, cache e régua; o exemplo de sucesso é a fixture", () => {
+    for (const [c, p] of Object.entries(doc.paths)) {
+      if (c === "/saude" || c === "/definicoes") continue;
+      const op = (p as Doc).get as Doc;
+      expect(ESCOPOS_DE_ANALYTICS as readonly string[], c).toContain(op["x-escopo"]);
+      expect(op["x-custo"], c).toBeGreaterThan(0);
+      expect(op["x-cache-segundos"], c).toBeGreaterThan(0);
+      for (const ex of Object.values(op.responses["200"].content["application/json"].examples) as Doc[]) {
+        expect(ex.value.data.regua.k_minimo, c).toBe(5);
+      }
+    }
+  });
+
+  it("atribuição por anúncio e matrícula paga não são anunciadas como disponíveis", () => {
+    const texto = JSON.stringify(doc);
+    expect(texto).toContain("aguardando_validacao_r1");
+    expect(texto).toContain("integracao_escolar_inexistente");
+    const exemplo = doc.paths["/leads"].get.responses["200"].content["application/json"].examples.anuncio_aguardando_r1.value;
+    expect(exemplo.data.agrupamento).toMatchObject({ disponibilidade: "indisponivel", motivo: "aguardando_validacao_r1" });
+    const mat = doc.paths["/matriculas"].get.responses["200"].content["application/json"].examples.sucesso.value;
+    expect(mat.data.matriculas_pagas).toMatchObject({ disponibilidade: "inexistente" });
   });
 });

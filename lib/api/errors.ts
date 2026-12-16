@@ -45,6 +45,13 @@ export const ApiErrorCodes = {
   // 503 + Retry-After: o armazenamento compartilhado da cota está fora do ar e a
   // API Analytics falha FECHADA (`lib/analytics/limite.ts`).
   analytics_limite_indisponivel: "analytics_limite_indisponivel",
+  // 503 + Retry-After (`lib/analytics/banco.ts`), sempre ausência explícita e
+  // nunca número zerado: a consulta passou do teto e o PostgreSQL a CANCELOU;
+  // o pool próprio da API está cheio (limite de concorrência); a fonte não
+  // respondeu.
+  analytics_consulta_excedeu_tempo: "analytics_consulta_excedeu_tempo",
+  analytics_ocupado: "analytics_ocupado",
+  analytics_fonte_indisponivel: "analytics_fonte_indisponivel",
   // 422 na emissão de token (`lib/auth/escopos-de-token.ts`): escopo que nenhuma
   // rota cobra; analytics misturado com outro escopo; analytics acima de 90 dias.
   api_token_escopo_sem_efeito: "api_token_escopo_sem_efeito",

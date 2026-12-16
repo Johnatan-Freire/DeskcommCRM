@@ -1,0 +1,32 @@
+{
+  "data": {
+    "medido_em": "2026-12-16T12:00:00.000Z",
+    "ultima_mensagem_recebida": {
+      "em": "2026-11-10T21:00:00+00:00",
+      "minutos_desde": 51300
+    },
+    "fila_de_eventos": {
+      "pendentes": 0,
+      "atraso_segundos": 0
+    },
+    "cobertura": {
+      "janela_dias": 90,
+      "leads_com_origem": {
+        "valor": 0.5769,
+        "n": 26
+      },
+      "leads_meta_ads_com_ad_id": {
+        "valor": 1,
+        "n": 8
+      },
+      "leads_meta_ads_com_ctwa_clid": {
+        "valor": 0.75,
+        "n": 8
+      }
+    },
+    "atribuicao_por_anuncio": {
+      "liberada_para_uso": false,
+      "motivo": "aguardando_validacao_r1"
+    }
+  }
+}

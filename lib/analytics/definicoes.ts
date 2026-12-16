@@ -2,29 +2,34 @@
  * Catálogo versionado das definições da API Analytics.
  *
  * Cada indicador declara a própria régua: de onde vem, se é COORTE (quem entrou
- * no período, acompanhado até hoje), MOVIMENTO (o que aconteceu no período) ou
- * FOTOGRAFIA (o estado no instante da consulta), qual é o denominador, o que fica
- * de fora e o que a medida não sabe. O consumidor (o MCP de marketing) lê este
+ * no período, acompanhado até hoje — o número MUDA enquanto houver abertos),
+ * MOVIMENTO (o que aconteceu no período) ou FOTOGRAFIA (o estado no instante da
+ * consulta), qual é o denominador, o que fica de fora, o que a medida não sabe e
+ * se ela bate com alguma tela do CRM. O consumidor (o MCP de marketing) lê este
  * catálogo antes de apresentar qualquer número — número sem régua não sai.
  *
  * `disponibilidade` diz a verdade sobre ESTA versão:
- *  - `implementado` — há endpoint que devolve o indicador;
- *  - `planejado`    — a fonte existe no banco; o endpoint vem numa fase seguinte;
- *  - `inexistente`  — o produto não registra o dado; precisa de implementação.
+ *  - `implementado`           — há endpoint que devolve o indicador;
+ *  - `aguardando_validacao`   — o cálculo e o contrato existem, mas o uso real
+ *                               depende de validação (atribuição por anúncio: R1);
+ *  - `planejado`              — a fonte existe no banco; o endpoint vem depois;
+ *  - `inexistente`            — o produto não registra o dado.
  *
  * Mudou uma régua? Suba `VERSAO_DAS_DEFINICOES`: ela entra na chave do cache
  * (`lib/analytics/cache.ts`) e no corpo de toda resposta, então número calculado
  * pela régua antiga nunca é servido como se fosse da nova.
  *
- * As réguas vêm do diagnóstico DSK-INT-01 (seção 3) e das armadilhas medidas em
- * `.agents/skills/deskcomm-metricas/references/regua-e-armadilhas.md`.
+ * Entidades que a API NÃO confunde: CONTATO (a pessoa, `contacts`), LEAD (o
+ * negócio — no Deskcomm lead e oportunidade são a MESMA linha, `crm_leads`; um
+ * contato pode ter vários), CONVERSA (`conversations`, o canal com o contato) e
+ * PRÉ-MATRÍCULA (`pre_matriculas`, que não é matrícula).
  */
 import type { EscopoDeAnalytics } from "@/lib/auth/escopos-de-token";
 
-export const VERSAO_DAS_DEFINICOES = "2026-12-16.1";
+export const VERSAO_DAS_DEFINICOES = "2026-12-16.2";
 
 export type Regua = "coorte" | "movimento" | "fotografia";
-export type DisponibilidadeDoIndicador = "implementado" | "planejado" | "inexistente";
+export type DisponibilidadeDoIndicador = "implementado" | "aguardando_validacao" | "planejado" | "inexistente";
 
 export interface Definicao {
   indicador: string;
@@ -36,24 +41,30 @@ export interface Definicao {
   denominador: string | null;
   exclusoes: string[];
   limitacoes: string[];
+  /** Bate com alguma tela do CRM? Quando a régua é a mesma, diz qual; quando não, diz por quê. */
+  comparabilidade: string;
   disponibilidade: DisponibilidadeDoIndicador;
-  /** Fase do plano em que o indicador passa a ter endpoint. */
   fase: number;
   escopo_necessario: EscopoDeAnalytics;
-  /** Endpoint previsto, relativo a `/api/v1/analytics`. `null` enquanto não houver desenho. */
-  endpoint_previsto: string | null;
+  /** Endpoint, relativo a `/api/v1/analytics`. `null` enquanto não houver. */
+  endpoint: string | null;
+  /** Onde o indicador aparece na resposta. */
+  campo: string | null;
 }
 
-/** Exclusões comuns a quase todo indicador. */
-const EXCLUSOES_PADRAO = [
-  "conversas de grupo (conversations.is_group = true)",
-  "mensagens importadas do histórico (messages.origem = 'historico')",
-];
+const GRUPOS = "conversas de grupo (conversations.is_group = true)";
+const HISTORICO = "mensagens importadas do histórico (messages.origem = 'historico')";
 
 const LIMITACAO_FUSO =
-  "Dias e semanas são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); o fuso não é validado ao ser gravado — se for inválido, a API usa o padrão e avisa.";
+  "Dias, semanas e meses são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); fuso inválido gravado na organização usa o padrão e a resposta avisa (fuso_invalido_usado_padrao). Semana começa na segunda-feira; período que ultrapassa a janela sai com parcial = true.";
 
-const LIMITACAO_K = "Células com 1 a 4 registros são suprimidas (k = 5); taxas com denominador menor que 5 também.";
+const LIMITACAO_K =
+  "Contagens de 1 a 4 são suprimidas (k = 5), e células vizinhas também, quando o total permitiria deduzi-las por subtração (supressão complementar). Taxa some junto com qualquer célula que a compõe. Não é anonimização absoluta: consultas com períodos sobrepostos podem isolar células pequenas por diferença.";
+
+const LIMITACAO_COORTE =
+  "Coorte não fica imutável quando o período termina: os leads continuam ganhando, perdendo e sendo reabertos, e o número muda. A resposta traz abertos e o aviso coorte_imatura quando mais de 20% ainda estão abertos.";
+
+const LIMITACAO_PERCENTIL = "Mediana só sai com 5 medidas ou mais; p90, com 20 ou mais.";
 
 function def(d: Omit<Definicao, "versao_definicao">): Definicao {
   return { ...d, versao_definicao: VERSAO_DAS_DEFINICOES };
@@ -63,305 +74,419 @@ export const DEFINICOES: readonly Definicao[] = [
   def({
     indicador: "leads_por_periodo",
     titulo: "Leads por período",
-    definicao: "Quantidade de negócios (crm_leads) criados no período.",
-    fonte: ["crm_leads.created_at"],
+    definicao:
+      "Negócios (crm_leads) criados na janela [de, ate), com o status ATUAL de cada um (ganho, perdido, aberto). contatos_novos conta contatos criados na janela, sem os fundidos (só sem filtro de funil).",
+    fonte: ["crm_leads.created_at", "crm_leads.status", "contacts.created_at"],
     regua: ["coorte"],
     denominador: null,
-    exclusoes: EXCLUSOES_PADRAO,
+    exclusoes: ["contatos fundidos em outro (contacts.is_merged_into)"],
     limitacoes: [
-      "Lead e negócio são a mesma linha (crm_leads); um contato pode ter vários leads (retomada: retomado_de_lead_id).",
+      "Um contato pode ter vários leads (retomada: retomado_de_lead_id); leads ≠ pessoas.",
+      "Lead reaberto conta pelo status atual: volta a ser aberto na coorte e sai dos fechamentos do período.",
+      LIMITACAO_COORTE,
       LIMITACAO_FUSO,
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "Não há tela com a mesma régua: o quadro mostra o estado atual, não a coorte de criação. A soma das linhas de coorte de /funil é igual ao total daqui.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:leads",
-    endpoint_previsto: "/leads",
+    endpoint: "/leads",
+    campo: "total, serie, contatos_novos",
   }),
   def({
     indicador: "leads_por_origem",
     titulo: "Leads por origem",
-    definicao: "Leads do período agrupados por crm_leads.source.",
-    fonte: ["crm_leads.source", "crm_leads.source_metadata"],
+    definicao: "Leads da coorte agrupados por crm_leads.source.",
+    fonte: ["crm_leads.source"],
     regua: ["coorte"],
-    denominador: "leads do período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "total de leads da coorte",
+    exclusoes: [],
     limitacoes: [
-      "Vocabulário aberto (sem CHECK no banco): valores desconhecidos são devolvidos como vieram.",
+      "Vocabulário aberto: só valores com forma de código (a-z, 0-9, _) saem como vieram; qualquer outro texto vira 'outra', e vazio vira 'sem_origem'.",
+      "Até 20 grupos; o resto soma em '__outros__' (grupos_somados diz quantos).",
+      "Primeiro toque: uma origem nova não sobrescreve a anterior.",
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "Equivale à matriz origem × status de Desempenho › Funil (calcularOrigem) apenas quando a janela é a mesma e todo lead da janela foi criado nela.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:leads",
-    endpoint_previsto: "/leads",
+    endpoint: "/leads",
+    campo: "agrupamento (agrupar_por=origem)",
   }),
   def({
     indicador: "leads_por_campanha_e_anuncio",
-    titulo: "Leads por campanha e anúncio (primeiro toque)",
+    titulo: "Leads por campanha e anúncio",
     definicao:
-      "Leads do período agrupados por ad_id (anúncio de clique para WhatsApp) ou por utm_campaign/utm_adset/utm_ad (site e formulário).",
-    fonte: ["contacts.source_metadata", "crm_leads.source_metadata", "meta_ads_click_refs.utm"],
+      "Leads da coorte agrupados por source_metadata.ad_id (CTWA, só leads meta_ads) ou por source_metadata.utm_campaign (site e formulário).",
+    fonte: ["crm_leads.source_metadata.ad_id", "crm_leads.source_metadata.utm_campaign"],
     regua: ["coorte"],
-    denominador: "leads do período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "total de leads da coorte",
+    exclusoes: [],
     limitacoes: [
-      "Só o PRIMEIRO toque do contato é registrado; remarketing não recebe crédito.",
-      "A cobertura real do anúncio de clique para WhatsApp via WAHA/NOWEB não foi medida com dado de produção (ad_id e ctwa_clid são medidos separadamente).",
-      "Nome de campanha e conjunto não é devolvido: a API entrega ad_id e o consumidor junta com os dados da Meta.",
-      "Posicionamento não existe no clique para WhatsApp.",
-      LIMITACAO_K,
+      "AGUARDA A VALIDAÇÃO R1: não está provado que o WAHA/NOWEB entrega ad_id e ctwa_clid de forma consistente. Até lá o endpoint responde indisponivel / aguardando_validacao_r1. A medida para a R1 sai agregada em /saude (cobertura.leads_meta_ads_com_ad_id e _com_ctwa_clid).",
+      "Só primeiro toque. Sem nome de campanha ou conjunto: o MCP da Meta junta pelo ad_id.",
+      "ad_id só sai se for numérico; utm_campaign só com letras, números, ponto, hífen e sublinhado (até 80).",
     ],
-    disponibilidade: "planejado",
+    comparabilidade: "Sem tela equivalente nesta versão.",
+    disponibilidade: "aguardando_validacao",
     fase: 2,
-    escopo_necessario: "analytics:atribuicao",
-    endpoint_previsto: "/atribuicao",
+    escopo_necessario: "analytics:leads",
+    endpoint: "/leads",
+    campo: "agrupamento (agrupar_por=anuncio | campanha)",
   }),
   def({
     indicador: "conversao_por_etapa",
-    titulo: "Conversão entre etapas do funil",
-    definicao: "Proporção dos leads que entraram numa etapa e passaram à seguinte.",
-    fonte: ["crm_lead_activities (type = 'stage_changed')", "crm_stages"],
-    regua: ["coorte", "movimento"],
-    denominador: "leads que entraram na etapa",
-    exclusoes: EXCLUSOES_PADRAO,
-    limitacoes: ["Leads movidos para trás ou que pulam etapa; etapas reordenadas ou arquivadas.", LIMITACAO_K],
-    disponibilidade: "planejado",
+    titulo: "Passagem entre etapas",
+    definicao:
+      "Para cada etapa: entraram = leads distintos que nasceram nela ou foram movidos para ela DENTRO da janela; passaram = desses, os que foram para a etapa SEGUINTE por posição; taxa = passaram ÷ entraram. Saltos e retrocessos saem em desvios; o primeiro movimento de quem já estava na etapa antes da janela sai em saidas_sem_entrada_na_janela.",
+    fonte: [
+      "crm_lead_activities (type = stage_changed: payload.from_stage_id, payload.to_stage_id, performed_at)",
+      "crm_stages.position",
+    ],
+    regua: ["movimento"],
+    denominador: "entraram (da própria etapa)",
+    exclusoes: [],
+    limitacoes: [
+      "Movimentos repetidos (A→B→A→B) contam o lead uma vez por etapa e por par.",
+      "Etapa reordenada ou arquivada depois dos movimentos muda quem é a 'seguinte'.",
+      "Até 20 funis e 60 etapas por funil.",
+      LIMITACAO_K,
+    ],
+    comparabilidade:
+      "MESMA régua de Desempenho › Funil (lib/metrics/funil.ts, calcularConversao): entraram, passaram e desvios batem por construção — provado em tests/invariants/analytics-agregadores.test.ts.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/funil",
+    endpoint: "/funil",
+    campo: "passagem",
   }),
   def({
     indicador: "taxa_de_qualificacao",
     titulo: "Taxa de qualificação",
-    definicao: "Leads que alcançaram a etapa marcada como qualificação do funil ÷ leads do período.",
-    fonte: ["crm_lead_activities (type = 'stage_changed')", "crm_pipelines.settings"],
+    definicao:
+      "Leads da coorte que chegaram à etapa de qualificação CONFIGURADA no funil (settings.qualificacao.stage_id) ou a uma etapa de posição maior que não seja de perda — agora ou em qualquer momento do histórico — ou que foram ganhos, ÷ leads da coorte do funil.",
+    fonte: [
+      "crm_pipelines.settings.qualificacao.stage_id",
+      "crm_stages.position",
+      "crm_lead_activities (stage_changed)",
+      "crm_leads.status",
+    ],
     regua: ["coorte"],
-    denominador: "leads do período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "leads da coorte no funil",
+    exclusoes: [],
     limitacoes: [
-      "Depende da marcação da etapa de qualificação POR FUNIL (decisão D4); funil sem marcação devolve 'indisponivel'.",
-      "lead_state.stage = 'qualified' é o estado do agente de IA, não a etapa do funil, e não é usado aqui.",
+      "Nunca pelo nome da etapa. Funil sem etapa configurada responde indisponivel / configuracao_ausente (e a resposta avisa).",
+      "Não usa o estado interno do agente (lead_state.stage = 'qualified').",
+      LIMITACAO_COORTE,
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade: "Sem tela equivalente.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/funil",
+    endpoint: "/funil",
+    campo: "coorte.funis[].taxa_de_qualificacao",
   }),
   def({
     indicador: "taxa_de_fechamento",
-    titulo: "Taxa de fechamento",
-    definicao: "Ganhos ÷ (ganhos + perdidos).",
+    titulo: "Taxa de fechamento entre encerrados",
+    definicao:
+      "Ganhos ÷ (ganhos + perdidos). Em coorte: dos leads criados na janela que já encerraram. Em movimento: dos encerramentos (closed_at) ocorridos na janela.",
     fonte: ["crm_leads.status", "crm_leads.closed_at"],
     regua: ["coorte", "movimento"],
-    denominador: "leads fechados (ganhos + perdidos)",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "negócios encerrados (ganhos + perdidos)",
+    exclusoes: ["leads abertos (fora do denominador, publicados à parte)"],
     limitacoes: [
-      "Na coorte, leads ainda abertos ficam fora do denominador e são declarados à parte (coorte imatura).",
+      "NÃO é a conversão de todos os leads captados: os abertos ficam fora. Para isso, use ganhos_sobre_leads_da_coorte, que divide pelos leads da coorte e cresce enquanto ela amadurece.",
+      "Taxa de perda = 1 − esta taxa, com o mesmo denominador.",
+      "Lead reaberto deixa de contar como encerrado.",
+      LIMITACAO_COORTE,
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "Não equivale a Desempenho › Atendentes (fn_attendant_metrics), que exclui leads de dono IA e a transferência de funil.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/funil",
+    endpoint: "/funil",
+    campo: "coorte.funis[].taxa_de_fechamento_entre_encerrados, fechamentos_no_periodo",
   }),
   def({
     indicador: "taxa_de_perda",
-    titulo: "Taxa de perda",
-    definicao: "Perdidos ÷ (ganhos + perdidos).",
+    titulo: "Taxa de perda entre encerrados",
+    definicao: "Perdidos ÷ (ganhos + perdidos) — o complemento da taxa de fechamento.",
     fonte: ["crm_leads.status", "crm_leads.closed_at"],
     regua: ["coorte", "movimento"],
-    denominador: "leads fechados (ganhos + perdidos)",
-    exclusoes: EXCLUSOES_PADRAO,
-    limitacoes: ["Mesma régua da taxa de fechamento.", LIMITACAO_K],
-    disponibilidade: "planejado",
+    denominador: "negócios encerrados",
+    exclusoes: ["leads abertos"],
+    limitacoes: ["Publicada pelas contagens de ganhos e perdidos de /funil; não há campo próprio.", LIMITACAO_K],
+    comparabilidade: "Ver taxa_de_fechamento.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/funil",
+    endpoint: "/funil",
+    campo: "coorte.funis[].perdidos, fechamentos_no_periodo",
   }),
   def({
     indicador: "motivos_de_perda",
     titulo: "Motivos de perda",
-    definicao: "Perdidos do período por categoria da lista de motivos do funil.",
-    fonte: ["crm_leads.lost_reason", "crm_pipelines.settings.lost_reasons", "crm_leads.lost_from_stage_id"],
+    definicao:
+      "Leads perdidos com closed_at na janela, por categoria, por motivo e por etapa de origem (lost_from_stage_id), com o valor somado por moeda.",
+    fonte: [
+      "crm_leads.lost_reason",
+      "crm_pipelines.settings.lost_reasons",
+      "crm_leads.lost_from_stage_id",
+      "crm_leads.value_cents",
+    ],
     regua: ["movimento"],
-    denominador: "leads perdidos no período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "perdidos na janela",
+    exclusoes: [],
     limitacoes: [
-      "lost_reason é texto: o que não casa com a lista do funil vira 'outro'; o texto livre nunca é devolvido.",
+      "O texto livre NUNCA sai: só motivos cadastrados no funil ou canônicos do produto; o resto vira 'fora_da_lista' e 'sem_categoria'.",
+      "A transferência de funil (moved_to_another_pipeline) aparece como motivo, como na tela.",
+      "Valor somado por moeda, nunca convertido; valor de célula suprimida é suprimido.",
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "MESMA régua do painel Perdas (lib/metrics/perdas.ts, agruparPerdas) nas categorias e nas etapas de origem — provado em tests/invariants/analytics-agregadores.test.ts. Difere só onde o painel mostra o texto livre.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/perdas",
+    endpoint: "/perdas",
+    campo: "por_categoria, por_motivo, por_etapa_de_origem",
   }),
   def({
     indicador: "tempo_de_primeira_resposta",
-    titulo: "Tempo de primeira resposta (mediana e percentil 90)",
+    titulo: "Tempo até a primeira resposta",
     definicao:
-      "Da primeira mensagem recebida da conversa até a primeira mensagem enviada, separado por respondente (IA, pessoa, celular, ninguém).",
+      "Conversas cuja PRIMEIRA mensagem recebida caiu na janela; tempo até a primeira mensagem enviada depois dela, classificada por quem respondeu (ia, humano, celular, automacao) ou sem_resposta. Mediana e p90 em segundos; também por hora do dia da primeira mensagem.",
     fonte: ["messages.direction", "messages.sent_via", "messages.sent_at"],
     regua: ["coorte"],
-    denominador: "conversas com mensagem recebida no período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "conversas da coorte (por respondente)",
+    exclusoes: [GRUPOS, HISTORICO, "mensagens de sistema (sent_via = 'system')"],
     limitacoes: [
-      "Relógio corrido: não desconta horário de atendimento.",
-      "A 'primeira mensagem' é a primeira dentro do período, não da vida da conversa.",
-      "Percentil só é devolvido com n ≥ 20.",
+      "Relógio corrido: não desconta horário comercial nem feriados.",
+      "Mede a PRIMEIRA resposta da conversa, não de cada retomada.",
+      LIMITACAO_PERCENTIL,
       LIMITACAO_FUSO,
+      LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "NÃO equivale a Desempenho › Canais (fn_channel_metrics): a tela mede só a primeira resposta HUMANA, na régua de atribuição (assigned_at), com MÉDIA; aqui é por respondente, pela primeira mensagem recebida, com mediana e p90.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:atendimento",
-    endpoint_previsto: "/atendimento/tempos",
+    endpoint: "/atendimento/tempos",
+    campo: "por_respondente, por_hora",
   }),
   def({
     indicador: "leads_sem_atendimento",
-    titulo: "Leads sem atendimento",
-    definicao: "Conversas abertas cuja última mensagem é do cliente, sem resposta há mais de N horas, por faixa.",
-    fonte: ["conversations.last_inbound_at", "conversations.last_outbound_at"],
+    titulo: "Conversas aguardando resposta",
+    definicao:
+      "No instante da consulta: conversas abertas (open, pending, claimed, ai_handling) cuja última mensagem é do cliente, por faixa de espera (até 1h, 1h–4h, 4h–24h, mais de 24h).",
+    fonte: ["conversations.status", "conversations.last_inbound_at", "conversations.last_outbound_at"],
     regua: ["fotografia"],
     denominador: "conversas abertas",
-    exclusoes: EXCLUSOES_PADRAO,
-    limitacoes: ["Depende do instante da consulta: a resposta traz medido_em.", LIMITACAO_K],
-    disponibilidade: "planejado",
+    exclusoes: [GRUPOS],
+    limitacoes: ["Fotografia: depende do instante (medido_em).", "Relógio corrido.", LIMITACAO_K],
+    comparabilidade: "Próximo da fila do Inbox, que ordena por espera mas não agrega.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:atendimento",
-    endpoint_previsto: "/pendencias",
+    endpoint: "/pendencias",
+    campo: "conversas",
   }),
   def({
     indicador: "leads_sem_acompanhamento",
-    titulo: "Leads sem acompanhamento",
+    titulo: "Leads parados por etapa",
     definicao:
-      "Leads abertos parados na etapa além do prazo esperado da etapa (crm_stages.expected_duration_hours) ou de N dias.",
-    fonte: ["crm_leads.stage_changed_at", "crm_stages.expected_duration_hours", "crm_lead_risk_states"],
+      "No instante da consulta: leads abertos por etapa; desses, os sem mudar de etapa há mais de dias_parado dias (padrão 7, de 1 a 90) e os acima do prazo esperado da etapa (crm_stages.expected_duration_hours).",
+    fonte: ["crm_leads.stage_changed_at (ou created_at)", "crm_stages.expected_duration_hours"],
     regua: ["fotografia"],
-    denominador: "leads abertos",
-    exclusoes: EXCLUSOES_PADRAO,
-    limitacoes: ["N é configuração do dono.", "Depende do instante da consulta.", LIMITACAO_K],
-    disponibilidade: "planejado",
+    denominador: "leads abertos na etapa",
+    exclusoes: [],
+    limitacoes: [
+      "Não olha mensagens: lead que recebeu mensagem mas não mudou de etapa conta como parado.",
+      "Etapa sem prazo configurado responde acima_do_prazo indisponivel / configuracao_ausente.",
+      LIMITACAO_K,
+    ],
+    comparabilidade: "O quadro mostra o tempo na etapa card a card; não há tela agregada.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:atendimento",
-    endpoint_previsto: "/pendencias",
+    endpoint: "/pendencias",
+    campo: "leads_por_etapa",
   }),
   def({
     indicador: "tempo_em_cada_etapa",
-    titulo: "Tempo em cada etapa (mediana e percentil 90)",
-    definicao: "Tempo entre entrar e sair da etapa, para as saídas ocorridas no período.",
-    fonte: ["crm_lead_activities (type = 'stage_changed')"],
+    titulo: "Tempo em cada etapa",
+    definicao:
+      "Para as SAÍDAS de etapa ocorridas na janela: horas entre a entrada (a última passagem para a etapa antes da saída; sem ela, a criação do lead) e a saída. Mediana e p90.",
+    fonte: ["crm_lead_activities (stage_changed)", "crm_leads.created_at"],
     regua: ["movimento"],
-    denominador: "transições de saída da etapa no período",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "saídas da etapa na janela",
+    exclusoes: [],
     limitacoes: [
-      "Leads ainda na etapa ficam fora da conta (censura), o que puxa o tempo para baixo: por isso mediana, não média.",
-      "Percentil só é devolvido com n ≥ 20.",
+      "Censura à direita: quem ainda está na etapa não entra, o que puxa o tempo para baixo — por isso mediana, não média.",
+      "Histórico de etapas anterior às atividades stage_changed pode faltar.",
+      LIMITACAO_PERCENTIL,
+      LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade:
+      "NÃO equivale ao 'tempo na etapa' do quadro (lib/metrics/tempo-da-etapa.ts), que mede quem ESTÁ na etapa agora (fotografia).",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/funil",
+    endpoint: "/funil",
+    campo: "tempo_na_etapa",
   }),
   def({
     indicador: "followup_por_desfecho",
     titulo: "Follow-up por desfecho",
-    definicao: "Inscrições em fluxos de follow-up e seus desfechos (converteu, respondeu, esgotou, saiu, passou a humano).",
-    fonte: ["followup_enrollments.outcome", "followup_enrollments.started_at"],
+    definicao:
+      "Inscrições em fluxos de follow-up iniciadas na janela (started_at), por fluxo: situação atual (em andamento, concluídas, canceladas, com falha) e desfecho registrado (convertidas, responderam, esgotadas, pediram para sair, passaram para humano).",
+    fonte: [
+      "followup_enrollments.started_at",
+      "followup_enrollments.status",
+      "followup_enrollments.outcome",
+      "followup_flow_pointers.name",
+    ],
     regua: ["coorte"],
-    denominador: "inscrições concluídas",
+    denominador: "inscrições com desfecho registrado (taxa de conversão)",
     exclusoes: [],
     limitacoes: [
-      "Promessas de retorno do agente (cron_jobs) não gravam desfecho e ficam fora.",
+      "As promessas de retorno do agente (cron_jobs) não gravam desfecho e não entram.",
+      "'Convertida' é o desfecho que o fluxo registra, não matrícula nem pagamento.",
+      "Até 30 fluxos; fluxos_omitidos diz quantos ficaram de fora.",
+      LIMITACAO_COORTE,
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade: "Equivale às contagens de inscrições da tela de Follow-up quando a janela é a mesma.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:atendimento",
-    endpoint_previsto: "/followup",
+    endpoint: "/followup",
+    campo: "fluxos",
   }),
   def({
     indicador: "desempenho_por_atendente",
-    titulo: "Desempenho comercial por atendente",
-    definicao: "Leads atribuídos, ganhos, perdidos, taxa de fechamento e primeira resposta humana, por atendente.",
-    fonte: ["fn_attendant_metrics", "crm_leads.owner_user_id"],
+    titulo: "Desempenho por atendente",
+    definicao: "Leads atribuídos, ganhos, perdidos, taxa e primeira resposta humana por atendente, com pseudônimo.",
+    fonte: ["fn_attendant_metrics"],
     regua: ["movimento"],
-    denominador: "leads fechados do atendente",
-    exclusoes: ["leads cujo dono é o agente de IA (owner_kind = 'ai')"],
-    limitacoes: [
-      "Atendente identificado por pseudônimo por padrão (decisão D6).",
-      LIMITACAO_K,
-    ],
+    denominador: "leads do atendente",
+    exclusoes: ["leads de dono IA"],
+    limitacoes: ["Atendente é titular de dado pessoal: pseudônimo por padrão (D6). Fora do escopo desta fase."],
+    comparabilidade: "Será a régua de Desempenho › Atendentes.",
     disponibilidade: "planejado",
     fase: 3,
     escopo_necessario: "analytics:atendentes",
-    endpoint_previsto: "/atendentes/desempenho",
+    endpoint: null,
+    campo: null,
   }),
   def({
     indicador: "objecoes_recorrentes",
-    titulo: "Objeções comerciais recorrentes",
+    titulo: "Objeções recorrentes",
     definicao: "Frequência de objeções por categoria.",
-    fonte: ["lead_checkpoints.objections (texto livre escrito pelo modelo)"],
-    regua: ["coorte"],
+    fonte: ["lead_checkpoints.objections (texto livre do LLM)"],
+    regua: [],
     denominador: null,
     exclusoes: [],
     limitacoes: [
-      "Não há categoria: o campo é texto livre gerado pelo modelo e pode conter dado pessoal.",
-      "Depende da fase de análise de conversas, com redação de dado pessoal e autorização própria.",
+      "Texto livre, sem categoria, possivelmente com dado pessoal. Depende da fase de conversas; não será exposto como texto.",
     ],
+    comparabilidade: "—",
     disponibilidade: "inexistente",
     fase: 5,
     escopo_necessario: "analytics:funil",
-    endpoint_previsto: null,
+    endpoint: null,
+    campo: null,
   }),
   def({
     indicador: "oportunidades_de_recuperacao",
-    titulo: "Oportunidades de recuperação de leads",
-    definicao:
-      "Perdidos com motivo recuperável, follow-ups esgotados e abertos parados, por categoria e prazo (referência inicial de 90 dias, decisão D7).",
-    fonte: ["crm_leads", "followup_enrollments", "crm_lead_risk_states"],
+    titulo: "Oportunidades de recuperação",
+    definicao: "Perdidos com motivo recuperável dentro do prazo, follow-ups esgotados e abertos parados.",
+    fonte: ["crm_leads", "followup_enrollments"],
     regua: ["fotografia"],
     denominador: null,
-    exclusoes: EXCLUSOES_PADRAO,
+    exclusoes: [],
     limitacoes: [
-      "Na fase 2 só contagens agregadas; listas individuais pseudonimizadas só na fase 4, com nova autorização (D8).",
+      "Lista individual exige pseudônimo e nova autorização (D7, D8). Os agregados de parados já saem em /pendencias.",
+    ],
+    comparabilidade: "—",
+    disponibilidade: "planejado",
+    fase: 4,
+    escopo_necessario: "analytics:funil",
+    endpoint: null,
+    campo: null,
+  }),
+  def({
+    indicador: "pre_matriculas",
+    titulo: "Pré-matrículas",
+    definicao:
+      "Pré-matrículas criadas na janela, pelo status ATUAL (nova, em atendimento, matriculado, desistiu), por quem registrou (agente de IA ou equipe) e pela origem do lead ligado.",
+    fonte: [
+      "pre_matriculas.created_at",
+      "pre_matriculas.status",
+      "pre_matriculas.origem",
+      "pre_matriculas.lead_id → crm_leads.source",
+    ],
+    regua: ["coorte"],
+    denominador: "pré-matrículas da coorte",
+    exclusoes: [],
+    limitacoes: [
+      "Pré-matrícula NÃO é matrícula.",
+      "Não há data da mudança de status: a coorte é pela criação da pré-matrícula.",
+      "Curso e turno são texto livre e não saem.",
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade: "Equivale às contagens da tela de Pré-matrículas filtrada pelo mesmo período de criação.",
+    disponibilidade: "implementado",
     fase: 2,
-    escopo_necessario: "analytics:funil",
-    endpoint_previsto: "/pendencias",
+    escopo_necessario: "analytics:atribuicao",
+    endpoint: "/matriculas",
+    campo: "pre_matriculas, por_status, por_quem_registrou, por_origem_do_lead",
   }),
   def({
     indicador: "matriculas_registradas",
-    titulo: "Pré-matrículas e matrículas registradas por origem",
-    definicao: "Pré-matrículas e as marcadas como 'matriculado' pela equipe, pela origem do lead ligado.",
-    fonte: ["pre_matriculas.status", "pre_matriculas.lead_id", "crm_leads.source_metadata"],
+    titulo: "Matrículas registradas manualmente",
+    definicao: "Pré-matrículas da coorte com status 'matriculado' — marcado À MÃO pela equipe na tela.",
+    fonte: ["pre_matriculas.status = 'matriculado'"],
     regua: ["coorte"],
-    denominador: "leads da origem",
-    exclusoes: EXCLUSOES_PADRAO,
+    denominador: "pré-matrículas da coorte",
+    exclusoes: [],
     limitacoes: [
-      "'matriculado' é marcado à mão na tela de pré-matrículas: é matrícula REGISTRADA, não paga.",
+      "NÃO comprova pagamento. Lead ganho e evento Purchase também não comprovam.",
+      "Não há sincronização com o sistema escolar.",
       LIMITACAO_K,
     ],
-    disponibilidade: "planejado",
+    comparabilidade: "Equivale ao filtro 'matriculado' da tela de Pré-matrículas.",
+    disponibilidade: "implementado",
     fase: 2,
     escopo_necessario: "analytics:atribuicao",
-    endpoint_previsto: "/matriculas",
+    endpoint: "/matriculas",
+    campo: "matriculas_registradas_manualmente",
   }),
   def({
     indicador: "matriculas_pagas",
-    titulo: "Matrículas pagas atribuídas ao marketing",
-    definicao: "Matrículas com pagamento confirmado pelo sistema escolar, pela origem do lead.",
+    titulo: "Matrículas pagas",
+    definicao: "Matrículas com pagamento confirmado pelo sistema escolar.",
     fonte: [],
-    regua: ["coorte"],
-    denominador: "leads da origem",
+    regua: [],
+    denominador: null,
     exclusoes: [],
     limitacoes: [
-      "O sistema escolar ainda não informa matrícula e pagamento ao CRM (decisão D9: informará, por identificador interno de lead e pré-matrícula).",
+      "INEXISTENTE: o CRM não recebe pagamento do sistema escolar. Depende da integração D9 (IDs internos de lead e pré-matrícula, nunca telefone ou CPF como chave). Até lá, /matriculas responde inexistente / integracao_escolar_inexistente.",
     ],
+    comparabilidade: "—",
     disponibilidade: "inexistente",
-    fase: 4,
+    fase: 6,
     escopo_necessario: "analytics:atribuicao",
-    endpoint_previsto: "/matriculas",
+    endpoint: "/matriculas",
+    campo: "matriculas_pagas",
   }),
 ];

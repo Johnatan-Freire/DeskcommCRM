@@ -6,8 +6,9 @@
  *   3. cota por token e por organização, com custo → 429 / 503 (fail-closed)
  *   4. parâmetros: lista fechada por endpoint; organização nunca vem do cliente → 400
  *   5. cache (chave começa pela organização DO TOKEN; lido só depois do passo 2)
- *   6. cálculo
- *   7. auditoria `analytics.read`, sem dado pessoal, sem IP
+ *   6. cálculo — falha da fonte vira 503/404/400 explícito, nunca número zerado,
+ *      e nunca é gravada no cache
+ *   7. auditoria `analytics.read`, sem dado pessoal, sem IP (também na falha)
  *
  * Um endpoint novo declara escopo, custo, parâmetros e o cálculo; não escolhe a
  * ordem. É o que impede a fase 2 de, por exemplo, servir cache antes de conferir
@@ -23,6 +24,7 @@ import { audit } from "@/lib/audit";
 import type { EscopoDeAnalytics } from "@/lib/auth/escopos-de-token";
 
 import { resolverTokenDeAnalytics } from "./auth";
+import { ErroDaFonte } from "./banco";
 import { chaveDoCache, gravarNoCache, lerDoCache } from "./cache";
 import { VERSAO_DAS_DEFINICOES } from "./definicoes";
 import { consumirCota } from "./limite";
@@ -177,43 +179,78 @@ export async function executarLeitura<P, R, S = R>(
 
   let resultado: R;
   let cache: "hit" | "miss" | "desligado" = "desligado";
-  if (endpoint.cacheSeg) {
-    const chave = chaveDoCache(auth.organizationId, endpoint.nome, lidos.data);
-    const guardado = await lerDoCache(chave);
-    if (guardado !== undefined) {
-      resultado = guardado as R;
-      cache = "hit";
+  const auditar = (extra: Record<string, unknown>) =>
+    void audit({
+      action: "analytics.read",
+      actorApiTokenId: auth.apiTokenId,
+      organizationId: auth.organizationId,
+      resourceType: "analytics",
+      requestId,
+      ip: null,
+      userAgent: null,
+      bypassedRls: endpoint.leDadosDoTenant,
+      metadata: {
+        endpoint: endpoint.nome,
+        parametros: lidos.data as Record<string, unknown>,
+        custo: endpoint.custo,
+        cache,
+        duracao_ms: Date.now() - inicio,
+        versao_definicoes: VERSAO_DAS_DEFINICOES,
+        ...extra,
+      },
+    });
+  try {
+    if (endpoint.cacheSeg) {
+      const chave = chaveDoCache(auth.organizationId, endpoint.nome, lidos.data);
+      const guardado = await lerDoCache(chave);
+      if (guardado !== undefined) {
+        resultado = guardado as R;
+        cache = "hit";
+      } else {
+        resultado = await endpoint.calcular(ctx);
+        cache = "miss";
+        await gravarNoCache(chave, resultado, endpoint.cacheSeg);
+      }
     } else {
       resultado = await endpoint.calcular(ctx);
-      cache = "miss";
-      await gravarNoCache(chave, resultado, endpoint.cacheSeg);
     }
-  } else {
-    resultado = await endpoint.calcular(ctx);
+  } catch (err) {
+    if (!(err instanceof ErroDaFonte)) throw err;
+    auditar({ resultado: `erro:${err.tipo}` });
+    const base = { requestId, headers: cota.headers };
+    switch (err.tipo) {
+      case "nao_encontrado":
+        return fail("not_found", "Not found.", 404, base);
+      case "parametro":
+        return fail("validation_failed", "Invalid query parameters.", 400, {
+          ...base,
+          details: { motivo: err.detalhe ?? "parametro_invalido" },
+        });
+      case "tempo_esgotado":
+        return fail(
+          "analytics_consulta_excedeu_tempo",
+          "The aggregation exceeded its time limit and was cancelled by the database.",
+          503,
+          { requestId, headers: { ...cota.headers, "Retry-After": "60" } },
+        );
+      case "ocupado":
+        return fail("analytics_ocupado", "Analytics capacity is busy; retry shortly.", 503, {
+          requestId,
+          headers: { ...cota.headers, "Retry-After": "5" },
+        });
+      default:
+        return fail("analytics_fonte_indisponivel", "The analytics data source is unavailable.", 503, {
+          requestId,
+          headers: { ...cota.headers, "Retry-After": "30" },
+        });
+    }
   }
 
   const corpo = endpoint.montar ? endpoint.montar(resultado, ctx) : resultado;
 
   // Só o que o schema do endpoint aceitou entra na auditoria: valores validados,
   // nunca o texto cru da URL. Sem IP e sem user agent (decisão D10).
-  void audit({
-    action: "analytics.read",
-    actorApiTokenId: auth.apiTokenId,
-    organizationId: auth.organizationId,
-    resourceType: "analytics",
-    requestId,
-    ip: null,
-    userAgent: null,
-    bypassedRls: endpoint.leDadosDoTenant,
-    metadata: {
-      endpoint: endpoint.nome,
-      parametros: lidos.data as Record<string, unknown>,
-      custo: endpoint.custo,
-      cache,
-      duracao_ms: Date.now() - inicio,
-      versao_definicoes: VERSAO_DAS_DEFINICOES,
-    },
-  });
+  auditar({ resultado: "ok" });
 
   return ok(corpo, { requestId, headers: { ...cota.headers, "Cache-Control": "no-store" } });
 }

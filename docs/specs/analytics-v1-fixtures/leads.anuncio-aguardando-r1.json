@@ -1,0 +1,37 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "coorte",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-16.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "leads_por_periodo",
+        "leads_por_anuncio"
+      ]
+    },
+    "total": {
+      "leads": 22,
+      "ganhos": 6,
+      "perdidos": 5,
+      "abertos": 11,
+      "ainda_abertos": {
+        "valor": 0.5,
+        "n": 22
+      }
+    },
+    "contatos_novos": 9,
+    "serie": null,
+    "agrupamento": {
+      "valor": null,
+      "disponibilidade": "indisponivel",
+      "motivo": "aguardando_validacao_r1"
+    },
+    "avisos": [
+      "coorte_imatura"
+    ]
+  }
+}

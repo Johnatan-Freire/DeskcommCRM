@@ -83,6 +83,8 @@ export async function updatePipelineConfig(
   if (parsed.data.ocultar_encerrados_dias !== undefined) {
     nextSettings.ocultar_encerrados_dias = parsed.data.ocultar_encerrados_dias;
   }
+  // D4 (DSK-INT-02): a etapa de qualificação da API Analytics, gravada inteira.
+  if (parsed.data.qualificacao !== undefined) nextSettings.qualificacao = parsed.data.qualificacao;
 
   const { error } = await supabase
     .from("crm_pipelines")

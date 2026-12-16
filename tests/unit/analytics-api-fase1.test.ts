@@ -37,11 +37,18 @@ const deps = vi.hoisted(() => ({
   audit: vi.fn(async (_evento: unknown) => undefined),
   falha: vi.fn(async () => undefined),
   armazem: vi.fn(),
+  agregar: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: deps.admin }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/analytics/armazem", () => ({ obterArmazem: deps.armazem }));
+// Fase 2: a saúde passou a ler a organização pelo agregador SQL. Aqui ele é dublê
+// (o banco real é provado em tests/invariants/analytics-agregadores.test.ts).
+vi.mock("@/lib/analytics/banco", async () => {
+  const real = await vi.importActual<typeof import("@/lib/analytics/banco")>("@/lib/analytics/banco");
+  return { ...real, agregar: deps.agregar };
+});
 vi.mock("@/lib/auth/rate-limit", async () => {
   const real = await vi.importActual<typeof import("@/lib/auth/rate-limit")>("@/lib/auth/rate-limit");
   return { ...real, tokenFailureLimited: async () => false, registrarFalhaDeToken: deps.falha };
@@ -52,6 +59,7 @@ import { GET as saude } from "@/app/api/v1/analytics/saude/route";
 import type { Armazem } from "@/lib/analytics/armazem";
 import { LIMITE_POR_ORGANIZACAO, LIMITE_POR_TOKEN } from "@/lib/analytics/limite";
 import { executarLeitura } from "@/lib/analytics/rota";
+import { ENDPOINTS_IMPLEMENTADOS } from "@/lib/analytics/versao";
 import { isPublicPath } from "@/lib/auth/public-paths";
 
 const ORG_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -141,7 +149,24 @@ beforeEach(() => {
   deps.admin.mockImplementation(() => criarAdminDeTokens(tokens, reg));
   armazem = new ArmazemDeTeste();
   deps.armazem.mockImplementation(() => armazem);
+  deps.agregar.mockImplementation(async (_nome: string, org: string) => saudeBruta(org));
 });
+
+/** Saída fictícia de fn_analytics_saude, diferente por organização. */
+function saudeBruta(org: string) {
+  const a = org === ORG_A;
+  return {
+    medido_em: "2026-12-16T12:00:00Z",
+    ultima_mensagem_recebida: a ? "2026-12-16T11:30:00Z" : null,
+    fila_de_eventos: { pendentes: 0, atraso_segundos: 0 },
+    janela_de_cobertura_dias: 90,
+    leads_90d: a ? 40 : 0,
+    leads_com_origem_90d: a ? 30 : 0,
+    leads_meta_ads_90d: a ? 20 : 0,
+    leads_meta_ads_com_ad_id_90d: a ? 18 : 0,
+    leads_meta_ads_com_ctwa_clid_90d: a ? 3 : 0,
+  };
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -387,9 +412,11 @@ describe("11. auditoria", () => {
     expect(leitura.organizationId).toBe(ORG_A);
     expect(leitura.ip).toBeNull();
     expect(leitura.userAgent).toBeNull();
-    expect(leitura.bypassedRls).toBe(false);
+    // Fase 2: a saúde lê dado do tenant pelo agregador (D1) — o bypass é auditado.
+    expect(leitura.bypassedRls).toBe(true);
+    expect(leitura.metadata.resultado).toBe("ok");
     expect(Object.keys(leitura.metadata).sort()).toEqual(
-      ["cache", "custo", "duracao_ms", "endpoint", "parametros", "versao_definicoes"].sort(),
+      ["cache", "custo", "duracao_ms", "endpoint", "parametros", "resultado", "versao_definicoes"].sort(),
     );
     const tudo = JSON.stringify(chamadas);
     expect(tudo).not.toContain("dsk_");
@@ -419,18 +446,32 @@ describe("HTTPS atrás do proxy", () => {
 });
 
 describe("conteúdo das duas rotas", () => {
-  it("saúde: nenhum dado inventado — todo indicador de dado é ausência explícita, nunca zero", async () => {
+  it("saúde: dados da organização do TOKEN, zero real é zero, taxa pequena suprimida", async () => {
     const res = await saude(req("/api/v1/analytics/saude", { token: T.a }));
     expect(res.status).toBe(200);
     const { data } = await corpo(res);
     expect(data.status).toBe("ok");
-    expect(data.versao_api).toBe("0.1.0");
-    for (const medida of Object.values(data.dados) as Array<Record<string, unknown>>) {
-      expect(medida).toEqual({ valor: null, disponibilidade: "indisponivel", motivo: "fonte_nao_implementada" });
-    }
-    expect(JSON.stringify(data)).not.toMatch(/"valor":0/);
+    expect(data.versao_api).toBe("0.2.0");
+    expect(deps.agregar).toHaveBeenCalledWith("saude", ORG_A, []);
+    expect(data.medido_em).toBe("2026-12-16T12:00:00Z");
+    expect(data.dados.cobertura.leads_meta_ads_com_ad_id).toEqual({ valor: 0.9, n: 20 });
+    // 3 de 20 com ctwa_clid: numerador abaixo de k some (com a taxa).
+    expect(data.dados.cobertura.leads_meta_ads_com_ctwa_clid).toMatchObject({ disponibilidade: "suprimido" });
+    expect(data.dados.atribuicao_por_anuncio).toEqual({ liberada_para_uso: false, motivo: "aguardando_validacao_r1" });
+    const b = await corpo(await saude(req("/api/v1/analytics/saude", { token: T.b })));
+    expect(b.data.dados.cobertura.leads_com_origem).toEqual({ valor: null, disponibilidade: "nao_aplicavel", motivo: "denominador_zero" });
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("X-Request-Id")).toBeTruthy();
+  });
+
+  it("saúde: fonte fora do ar é 503, nunca zero, e o erro não entra no cache", async () => {
+    const { ErroDaFonte } = await vi.importActual<typeof import("@/lib/analytics/banco")>("@/lib/analytics/banco");
+    deps.agregar.mockRejectedValueOnce(new ErroDaFonte("indisponivel"));
+    const falha = await saude(req("/api/v1/analytics/saude", { token: T.a }));
+    expect(falha.status).toBe(503);
+    expect((await corpo(falha)).error.code).toBe("analytics_fonte_indisponivel");
+    expect(armazem.chaves("analytics:cache")).toHaveLength(0);
+    expect((await saude(req("/api/v1/analytics/saude", { token: T.a }))).status).toBe(200);
   });
 
   it("definições: todo indicador declara régua, fonte, disponibilidade e escopo válidos", async () => {
@@ -439,21 +480,28 @@ describe("conteúdo das duas rotas", () => {
     expect(data.indicadores.length).toBeGreaterThanOrEqual(15);
     for (const d of data.indicadores as Array<Json>) {
       expect(d.versao_definicao).toBe(data.versao_definicoes);
-      expect(["implementado", "planejado", "inexistente"]).toContain(d.disponibilidade);
-      expect(d.regua.length).toBeGreaterThan(0);
+      expect(["implementado", "aguardando_validacao", "planejado", "inexistente"]).toContain(d.disponibilidade);
+      if (d.disponibilidade !== "inexistente") expect(d.regua.length).toBeGreaterThan(0);
       for (const r of d.regua) expect(["coorte", "movimento", "fotografia"]).toContain(r);
       expect(d.escopo_necessario).toMatch(/^analytics:/);
       expect(Array.isArray(d.limitacoes)).toBe(true);
-      // Nesta fase nada é "implementado": nenhum agregado tem endpoint ainda.
-      expect(d.disponibilidade).not.toBe("implementado");
+      expect(typeof d.comparabilidade).toBe("string");
+      // "implementado" só com endpoint que existe; atribuição por anúncio só sai da R1 por código.
+      if (d.disponibilidade === "implementado") expect(ENDPOINTS_IMPLEMENTADOS).toContain(d.endpoint);
+      if (d.disponibilidade === "aguardando_validacao") expect(d.indicador).toBe("leads_por_campanha_e_anuncio");
       if (d.disponibilidade === "inexistente") expect(d.limitacoes.length).toBeGreaterThan(0);
     }
   });
 
-  it("só os dois endpoints da fase 1 são alcançáveis pelo proxy", () => {
-    expect(isPublicPath("/api/v1/analytics/saude")).toBe(true);
-    expect(isPublicPath("/api/v1/analytics/definicoes")).toBe(true);
-    for (const futuro of ["/api/v1/analytics/funil", "/api/v1/analytics/leads", "/api/v1/analytics/saude/x", "/api/v1/analytics"]) {
+  it("só os endpoints implementados são alcançáveis pelo proxy", () => {
+    for (const e of ENDPOINTS_IMPLEMENTADOS) expect(isPublicPath(`/api/v1/analytics${e}`), e).toBe(true);
+    for (const futuro of [
+      "/api/v1/analytics/atendentes",
+      "/api/v1/analytics/recuperacao",
+      "/api/v1/analytics/saude/x",
+      "/api/v1/analytics/atendimento",
+      "/api/v1/analytics",
+    ]) {
       expect(isPublicPath(futuro)).toBe(false);
     }
   });

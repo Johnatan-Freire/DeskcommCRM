@@ -1,0 +1,125 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "movimento",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-16.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "motivos_de_perda"
+      ]
+    },
+    "total_perdidos": 5,
+    "por_categoria": [
+      {
+        "categoria": "Nos",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "valor": [
+          {
+            "moeda": "BRL",
+            "perdidos": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            },
+            "valor_cents": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            }
+          }
+        ]
+      },
+      {
+        "categoria": "Nós",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "valor": [
+          {
+            "moeda": "BRL",
+            "perdidos": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            },
+            "valor_cents": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            }
+          }
+        ]
+      },
+      {
+        "categoria": "sem_categoria",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "valor": [
+          {
+            "moeda": "BRL",
+            "perdidos": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            },
+            "valor_cents": {
+              "valor": null,
+              "disponibilidade": "suprimido",
+              "motivo": "protecao_de_amostra"
+            }
+          }
+        ]
+      }
+    ],
+    "por_motivo": [
+      {
+        "motivo": "Preco alto",
+        "categoria": "Nos",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "motivo": "price",
+        "categoria": "Nós",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "motivo": "fora_da_lista",
+        "categoria": "sem_categoria",
+        "perdidos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      }
+    ],
+    "por_etapa_de_origem": [
+      {
+        "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+        "etapa": "Proposta",
+        "perdidos": 5
+      }
+    ],
+    "avisos": []
+  }
+}

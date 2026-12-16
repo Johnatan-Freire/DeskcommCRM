@@ -154,9 +154,10 @@ export const PUBLIC_PATHS: RegExp[] = [
   // API ANALYTICS (DSK-INT-02). Só Bearer `dsk_…` de FINALIDADE analytics,
   // resolvido por `lib/analytics/auth.ts` DENTRO da rota (sessão de navegador é
   // recusada lá; a organização sai da linha do token). Enumerados e ancorados:
-  // só os dois endpoints que existem — um endpoint da fase 2 só fica alcançável
-  // quando a sua linha for acrescentada aqui, junto da rota.
-  /^\/api\/v1\/analytics\/(saude|definicoes)$/,
+  // só os endpoints que existem (`ENDPOINTS_IMPLEMENTADOS`, lib/analytics/versao.ts;
+  // o teste do contrato confere) — endpoint novo só fica alcançável quando entra
+  // aqui, junto da rota.
+  /^\/api\/v1\/analytics\/(saude|definicoes|leads|funil|perdas|atendimento\/tempos|followup|pendencias|matriculas)$/,
   /^\/_next\//,
   /^\/favicon\.ico$/,
   // O ícone da aba (`app/icon.tsx`), que o `<head>` de TODA página pede —

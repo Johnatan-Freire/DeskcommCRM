@@ -1,0 +1,1164 @@
+{
+  "A": {
+    "saude": {
+      "leads_90d": 26,
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "fila_de_eventos": {
+        "pendentes": 0,
+        "atraso_segundos": 0
+      },
+      "leads_meta_ads_90d": 8,
+      "leads_com_origem_90d": 15,
+      "janela_de_cobertura_dias": 90,
+      "ultima_mensagem_recebida": "2026-11-10T21:00:00+00:00",
+      "leads_meta_ads_com_ad_id_90d": 8,
+      "leads_meta_ads_com_ctwa_clid_90d": 6
+    },
+    "leads_total_origem": {
+      "serie": null,
+      "total": {
+        "leads": 22,
+        "ganhos": 6,
+        "abertos": 11,
+        "perdidos": 5
+      },
+      "grupos": [
+        {
+          "chave": "manual",
+          "leads": 8,
+          "ganhos": 0,
+          "rotulo": null,
+          "abertos": 8,
+          "perdidos": 0,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "meta_ads",
+          "leads": 8,
+          "ganhos": 6,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 2,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "site",
+          "leads": 6,
+          "ganhos": 0,
+          "rotulo": null,
+          "abertos": 3,
+          "perdidos": 3,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 9
+    },
+    "leads_semana_funil": {
+      "serie": [
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-10-26",
+          "perdidos": 0
+        },
+        {
+          "leads": 20,
+          "ganhos": 6,
+          "abertos": 9,
+          "periodo": "2026-11-02",
+          "perdidos": 5
+        },
+        {
+          "leads": 2,
+          "ganhos": 0,
+          "abertos": 2,
+          "periodo": "2026-11-09",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-16",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-23",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-30",
+          "perdidos": 0
+        }
+      ],
+      "total": {
+        "leads": 22,
+        "ganhos": 6,
+        "abertos": 11,
+        "perdidos": 5
+      },
+      "grupos": [
+        {
+          "chave": "0a000000-0000-4000-8000-0000000000f1",
+          "leads": 20,
+          "ganhos": 6,
+          "rotulo": "Comercial",
+          "abertos": 9,
+          "perdidos": 5,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "0a000000-0000-4000-8000-0000000000f2",
+          "leads": 2,
+          "ganhos": 0,
+          "rotulo": "Secundario",
+          "abertos": 2,
+          "perdidos": 0,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 9
+    },
+    "leads_total_anuncio": {
+      "serie": null,
+      "total": {
+        "leads": 22,
+        "ganhos": 6,
+        "abertos": 11,
+        "perdidos": 5
+      },
+      "grupos": [
+        {
+          "chave": "__fora_de_meta_ads__",
+          "leads": 14,
+          "ganhos": 0,
+          "rotulo": null,
+          "abertos": 11,
+          "perdidos": 3,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "120000000000000",
+          "leads": 4,
+          "ganhos": 3,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 1,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "120000000000001",
+          "leads": 4,
+          "ganhos": 3,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 1,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 9
+    },
+    "leads_total_bloqueado": {
+      "serie": null,
+      "total": {
+        "leads": 22,
+        "ganhos": 6,
+        "abertos": 11,
+        "perdidos": 5
+      },
+      "grupos": null,
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 9
+    },
+    "funil": {
+      "coorte": [
+        {
+          "funil": "Comercial",
+          "leads": 20,
+          "ganhos": 6,
+          "abertos": 9,
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "perdidos": 5,
+          "qualificados": 14,
+          "qualificacao_configurada": true
+        },
+        {
+          "funil": "Secundario",
+          "leads": 2,
+          "ganhos": 0,
+          "abertos": 2,
+          "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+          "perdidos": 0,
+          "qualificados": null,
+          "qualificacao_configurada": false
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "passagem": [
+        {
+          "funil": "Comercial",
+          "etapas": [
+            {
+              "etapa": "Novo",
+              "desvios": 0,
+              "posicao": 1,
+              "entraram": 20,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+              "passaram": 14,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa": "Qualificado",
+              "desvios": 2,
+              "posicao": 2,
+              "entraram": 14,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+              "passaram": 13,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa": "Proposta",
+              "desvios": 6,
+              "posicao": 3,
+              "entraram": 13,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+              "passaram": 6,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+              "saidas_sem_entrada_na_janela": 1
+            },
+            {
+              "etapa": "Ganho",
+              "desvios": 0,
+              "posicao": 4,
+              "entraram": 7,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+              "passaram": 0,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa": "Perdido",
+              "desvios": 1,
+              "posicao": 5,
+              "entraram": 6,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+              "passaram": 0,
+              "proxima_etapa_id": null,
+              "saidas_sem_entrada_na_janela": 0
+            }
+          ],
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1"
+        },
+        {
+          "funil": "Secundario",
+          "etapas": [
+            {
+              "etapa": "Entrada",
+              "desvios": 0,
+              "posicao": 1,
+              "entraram": 2,
+              "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+              "passaram": 0,
+              "proxima_etapa_id": null,
+              "saidas_sem_entrada_na_janela": 0
+            }
+          ],
+          "funil_id": "0a000000-0000-4000-8000-0000000000f2"
+        }
+      ],
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "movimento": [
+        {
+          "funil": "Comercial",
+          "ganhos": 9,
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "perdidos": 5
+        }
+      ],
+      "tempo_na_etapa": [
+        {
+          "n": 14,
+          "etapa": "Novo",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "p90_horas": 45.7,
+          "mediana_horas": 40.6
+        },
+        {
+          "n": 13,
+          "etapa": "Qualificado",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "p90_horas": 72,
+          "mediana_horas": 72
+        },
+        {
+          "n": 15,
+          "etapa": "Proposta",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "p90_horas": 435,
+          "mediana_horas": 291
+        },
+        {
+          "n": 1,
+          "etapa": "Perdido",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "p90_horas": 48,
+          "mediana_horas": 48
+        }
+      ]
+    },
+    "perdas": {
+      "funis": [
+        {
+          "funil": "Comercial",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "lost_reasons": [
+            {
+              "label": "Preco alto",
+              "categoria": "Nos"
+            }
+          ]
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "linhas": [
+        {
+          "n": 2,
+          "moeda": "BRL",
+          "motivo": "Preco alto",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "valor_cents": 300000,
+          "etapa_de_origem": "Proposta",
+          "etapa_de_origem_id": "0a000000-0000-4000-8000-0000000000a3"
+        },
+        {
+          "n": 2,
+          "moeda": "BRL",
+          "motivo": "price",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "valor_cents": 300000,
+          "etapa_de_origem": "Proposta",
+          "etapa_de_origem_id": "0a000000-0000-4000-8000-0000000000a3"
+        },
+        {
+          "n": 1,
+          "moeda": "BRL",
+          "motivo": "__outro__",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "valor_cents": 150000,
+          "etapa_de_origem": "Proposta",
+          "etapa_de_origem_id": "0a000000-0000-4000-8000-0000000000a3"
+        }
+      ],
+      "medido_em": "2026-12-16T12:00:00.000Z"
+    },
+    "atendimento_tempos": {
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "por_hora": [
+        {
+          "hora": 0,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 1,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 2,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 3,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 4,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 5,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 6,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 7,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 8,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 9,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 10,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 11,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 30
+        },
+        {
+          "hora": 12,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 60
+        },
+        {
+          "hora": 13,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 90
+        },
+        {
+          "hora": 14,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 120
+        },
+        {
+          "hora": 15,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 150
+        },
+        {
+          "hora": 16,
+          "conversas": 1,
+          "respondidas": 1,
+          "mediana_segundos": 600
+        },
+        {
+          "hora": 17,
+          "conversas": 1,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 18,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 19,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 20,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 21,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 22,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 23,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        }
+      ],
+      "conversas": 7,
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "por_respondente": [
+        {
+          "n": 1,
+          "respondente": "humano",
+          "p90_segundos": 600,
+          "mediana_segundos": 600
+        },
+        {
+          "n": 5,
+          "respondente": "ia",
+          "p90_segundos": 138,
+          "mediana_segundos": 90
+        },
+        {
+          "n": 1,
+          "respondente": "sem_resposta",
+          "p90_segundos": null,
+          "mediana_segundos": null
+        }
+      ]
+    },
+    "followup": {
+      "fluxos": [
+        {
+          "fluxo": "Reengajamento",
+          "fluxo_id": "e27dfb6d-721b-cdb2-fd54-e373f6304e90",
+          "com_falha": 0,
+          "desfechos": {
+            "esgotadas": 0,
+            "convertidas": 3,
+            "responderam": 2,
+            "pediram_para_sair": 1,
+            "passaram_para_humano": 0
+          },
+          "canceladas": 1,
+          "concluidas": 5,
+          "inscricoes": 8,
+          "em_andamento": 2
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "fluxos_omitidos": 0
+    },
+    "pendencias": {
+      "conversas": {
+        "ate_1h": 0,
+        "abertas": 8,
+        "de_1h_a_4h": 1,
+        "de_4h_a_24h": 0,
+        "mais_de_24h": 1,
+        "aguardando_resposta": 2
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "dias_parado": 7,
+      "leads_por_etapa": [
+        {
+          "etapa": "Novo",
+          "abertos": 7,
+          "parados": 6,
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "acima_do_prazo": null,
+          "prazo_da_etapa_horas": null
+        },
+        {
+          "etapa": "Proposta",
+          "abertos": 3,
+          "parados": 3,
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "acima_do_prazo": 3,
+          "prazo_da_etapa_horas": 24
+        },
+        {
+          "etapa": "Entrada",
+          "abertos": 2,
+          "parados": 2,
+          "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+          "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+          "acima_do_prazo": null,
+          "prazo_da_etapa_horas": null
+        }
+      ]
+    },
+    "matriculas": {
+      "total": {
+        "novas": 2,
+        "desistencias": 1,
+        "em_atendimento": 1,
+        "pre_matriculas": 7,
+        "matriculas_registradas": 3,
+        "registradas_pela_equipe": 3,
+        "registradas_pelo_agente": 4
+      },
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "por_origem_do_lead": [
+        {
+          "origem_do_lead": "meta_ads",
+          "pre_matriculas": 5,
+          "matriculas_registradas": 2
+        },
+        {
+          "origem_do_lead": "lead_indisponivel",
+          "pre_matriculas": 1,
+          "matriculas_registradas": 0
+        },
+        {
+          "origem_do_lead": "sem_lead",
+          "pre_matriculas": 1,
+          "matriculas_registradas": 1
+        }
+      ]
+    }
+  },
+  "B": {
+    "saude": {
+      "leads_90d": 30,
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "fila_de_eventos": {
+        "pendentes": 0,
+        "atraso_segundos": 0
+      },
+      "leads_meta_ads_90d": 30,
+      "leads_com_origem_90d": 30,
+      "janela_de_cobertura_dias": 90,
+      "ultima_mensagem_recebida": "2026-11-11T12:00:00+00:00",
+      "leads_meta_ads_com_ad_id_90d": 30,
+      "leads_meta_ads_com_ctwa_clid_90d": 30
+    },
+    "leads_total_origem": {
+      "serie": null,
+      "total": {
+        "leads": 30,
+        "ganhos": 30,
+        "abertos": 0,
+        "perdidos": 0
+      },
+      "grupos": [
+        {
+          "chave": "meta_ads",
+          "leads": 30,
+          "ganhos": 30,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 0,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 30
+    },
+    "leads_semana_funil": {
+      "serie": [
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-10-26",
+          "perdidos": 0
+        },
+        {
+          "leads": 30,
+          "ganhos": 30,
+          "abertos": 0,
+          "periodo": "2026-11-02",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-09",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-16",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-23",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-30",
+          "perdidos": 0
+        }
+      ],
+      "total": {
+        "leads": 30,
+        "ganhos": 30,
+        "abertos": 0,
+        "perdidos": 0
+      },
+      "grupos": [
+        {
+          "chave": "0b000000-0000-4000-8000-0000000000f1",
+          "leads": 30,
+          "ganhos": 30,
+          "rotulo": "Funil B",
+          "abertos": 0,
+          "perdidos": 0,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 30
+    },
+    "leads_total_anuncio": {
+      "serie": null,
+      "total": {
+        "leads": 30,
+        "ganhos": 30,
+        "abertos": 0,
+        "perdidos": 0
+      },
+      "grupos": [
+        {
+          "chave": "99999999",
+          "leads": 30,
+          "ganhos": 30,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 0,
+          "grupos_somados": 1
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 30
+    },
+    "leads_total_bloqueado": {
+      "serie": null,
+      "total": {
+        "leads": 30,
+        "ganhos": 30,
+        "abertos": 0,
+        "perdidos": 0
+      },
+      "grupos": null,
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "contatos_novos": 30
+    },
+    "funil": {
+      "coorte": [
+        {
+          "funil": "Funil B",
+          "leads": 30,
+          "ganhos": 30,
+          "abertos": 0,
+          "funil_id": "0b000000-0000-4000-8000-0000000000f1",
+          "perdidos": 0,
+          "qualificados": null,
+          "qualificacao_configurada": false
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "passagem": [
+        {
+          "funil": "Funil B",
+          "etapas": [
+            {
+              "etapa": "OrgB-Etapa-Proibida",
+              "desvios": 0,
+              "posicao": 1,
+              "entraram": 30,
+              "etapa_id": "0b000000-0000-4000-8000-0000000000b1",
+              "passaram": 30,
+              "proxima_etapa_id": "0b000000-0000-4000-8000-0000000000b2",
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa": "B Dois",
+              "desvios": 0,
+              "posicao": 2,
+              "entraram": 30,
+              "etapa_id": "0b000000-0000-4000-8000-0000000000b2",
+              "passaram": 0,
+              "proxima_etapa_id": "0b000000-0000-4000-8000-0000000000b3",
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa": "B Tres",
+              "desvios": 0,
+              "posicao": 3,
+              "entraram": 0,
+              "etapa_id": "0b000000-0000-4000-8000-0000000000b3",
+              "passaram": 0,
+              "proxima_etapa_id": null,
+              "saidas_sem_entrada_na_janela": 0
+            }
+          ],
+          "funil_id": "0b000000-0000-4000-8000-0000000000f1"
+        }
+      ],
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "movimento": [
+        {
+          "funil": "Funil B",
+          "ganhos": 30,
+          "funil_id": "0b000000-0000-4000-8000-0000000000f1",
+          "perdidos": 0
+        }
+      ],
+      "tempo_na_etapa": [
+        {
+          "n": 30,
+          "etapa": "OrgB-Etapa-Proibida",
+          "etapa_id": "0b000000-0000-4000-8000-0000000000b1",
+          "funil_id": "0b000000-0000-4000-8000-0000000000f1",
+          "p90_horas": 24,
+          "mediana_horas": 24
+        }
+      ]
+    },
+    "perdas": {
+      "funis": [],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "linhas": [],
+      "medido_em": "2026-12-16T12:00:00.000Z"
+    },
+    "atendimento_tempos": {
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "por_hora": [
+        {
+          "hora": 0,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 1,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 2,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 3,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 4,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 5,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 6,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 7,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 8,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 9,
+          "conversas": 10,
+          "respondidas": 10,
+          "mediana_segundos": 1
+        },
+        {
+          "hora": 10,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 11,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 12,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 13,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 14,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 15,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 16,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 17,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 18,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 19,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 20,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 21,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 22,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        },
+        {
+          "hora": 23,
+          "conversas": 0,
+          "respondidas": 0,
+          "mediana_segundos": null
+        }
+      ],
+      "conversas": 10,
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "por_respondente": [
+        {
+          "n": 10,
+          "respondente": "ia",
+          "p90_segundos": 1,
+          "mediana_segundos": 1
+        }
+      ]
+    },
+    "followup": {
+      "fluxos": [
+        {
+          "fluxo": "Fluxo B",
+          "fluxo_id": "4af76ae4-5cfb-b82d-ac3c-9697d8212050",
+          "com_falha": 0,
+          "desfechos": {
+            "esgotadas": 0,
+            "convertidas": 20,
+            "responderam": 0,
+            "pediram_para_sair": 0,
+            "passaram_para_humano": 0
+          },
+          "canceladas": 0,
+          "concluidas": 20,
+          "inscricoes": 20,
+          "em_andamento": 0
+        }
+      ],
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "fluxos_omitidos": 0
+    },
+    "pendencias": {
+      "conversas": {
+        "ate_1h": 0,
+        "abertas": 10,
+        "de_1h_a_4h": 0,
+        "de_4h_a_24h": 0,
+        "mais_de_24h": 10,
+        "aguardando_resposta": 10
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "dias_parado": 7,
+      "leads_por_etapa": []
+    },
+    "matriculas": {
+      "total": {
+        "novas": 0,
+        "desistencias": 0,
+        "em_atendimento": 0,
+        "pre_matriculas": 25,
+        "matriculas_registradas": 25,
+        "registradas_pela_equipe": 0,
+        "registradas_pelo_agente": 25
+      },
+      "janela": {
+        "de": "2026-11-01",
+        "ate": "2026-12-01",
+        "fuso": "America/Sao_Paulo",
+        "aviso": null
+      },
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "por_origem_do_lead": [
+        {
+          "origem_do_lead": "sem_lead",
+          "pre_matriculas": 25,
+          "matriculas_registradas": 25
+        }
+      ]
+    }
+  }
+}

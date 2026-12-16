@@ -1,0 +1,102 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "coorte",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-16.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "matriculas_registradas",
+        "matriculas_pagas"
+      ]
+    },
+    "pre_matriculas": 7,
+    "por_status": {
+      "novas": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      },
+      "em_atendimento": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      },
+      "matriculas_registradas": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      },
+      "desistencias": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      }
+    },
+    "por_quem_registrou": {
+      "agente_de_ia": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      },
+      "equipe": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      }
+    },
+    "matriculas_registradas_manualmente": {
+      "valor": null,
+      "disponibilidade": "suprimido",
+      "motivo": "protecao_de_amostra"
+    },
+    "matriculas_pagas": {
+      "valor": null,
+      "disponibilidade": "inexistente",
+      "motivo": "integracao_escolar_inexistente"
+    },
+    "por_origem_do_lead": [
+      {
+        "origem_do_lead": "meta_ads",
+        "pre_matriculas": 5,
+        "matriculas_registradas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "origem_do_lead": "lead_indisponivel",
+        "pre_matriculas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "matriculas_registradas": 0
+      },
+      {
+        "origem_do_lead": "sem_lead",
+        "pre_matriculas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "matriculas_registradas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      }
+    ],
+    "observacoes": [
+      "pre_matricula_nao_e_matricula",
+      "matricula_registrada_e_marcada_a_mao_pela_equipe_e_nao_comprova_pagamento",
+      "lead_ganho_e_evento_purchase_nao_comprovam_pagamento",
+      "o_status_e_o_atual_e_a_data_e_a_da_pre_matricula"
+    ],
+    "avisos": []
+  }
+}

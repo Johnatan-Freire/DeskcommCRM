@@ -1,0 +1,62 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "coorte",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-16.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "followup_por_desfecho"
+      ]
+    },
+    "fluxos": [
+      {
+        "fluxo_id": "e27dfb6d-721b-cdb2-fd54-e373f6304e90",
+        "fluxo": "Reengajamento",
+        "inscricoes": 8,
+        "em_andamento": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "concluidas": 5,
+        "canceladas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "com_falha": 0,
+        "com_desfecho": 6,
+        "desfechos": {
+          "convertidas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "responderam": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "esgotadas": 0,
+          "pediram_para_sair": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "passaram_para_humano": 0
+        },
+        "taxa_de_conversao_entre_com_desfecho": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      }
+    ],
+    "fluxos_omitidos": 0,
+    "avisos": []
+  }
+}

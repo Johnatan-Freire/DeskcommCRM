@@ -1,0 +1,98 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "fotografia",
+      "de": null,
+      "ate": null,
+      "fuso": null,
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-16.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "leads_sem_atendimento",
+        "leads_sem_acompanhamento"
+      ]
+    },
+    "dias_parado": 7,
+    "conversas": {
+      "abertas": 8,
+      "aguardando_resposta": {
+        "valor": null,
+        "disponibilidade": "suprimido",
+        "motivo": "protecao_de_amostra"
+      },
+      "faixas_de_espera": {
+        "ate_1h": 0,
+        "de_1h_a_4h": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "de_4h_a_24h": 0,
+        "mais_de_24h": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      }
+    },
+    "leads_por_etapa": [
+      {
+        "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+        "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+        "etapa": "Novo",
+        "abertos": 7,
+        "parados": 6,
+        "prazo_da_etapa_horas": null,
+        "acima_do_prazo": {
+          "valor": null,
+          "disponibilidade": "indisponivel",
+          "motivo": "configuracao_ausente"
+        }
+      },
+      {
+        "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+        "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+        "etapa": "Proposta",
+        "abertos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "parados": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "prazo_da_etapa_horas": 24,
+        "acima_do_prazo": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+        "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+        "etapa": "Entrada",
+        "abertos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "parados": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "prazo_da_etapa_horas": null,
+        "acima_do_prazo": {
+          "valor": null,
+          "disponibilidade": "indisponivel",
+          "motivo": "configuracao_ausente"
+        }
+      }
+    ],
+    "avisos": []
+  }
+}
