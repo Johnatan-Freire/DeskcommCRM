@@ -656,6 +656,8 @@ const inboundTurnPayloadSchema = z
     channel_session_id: z.string().uuid(),
     inbound_message_id: z.string().uuid(),
     crm_event_id: z.string().uuid(),
+    /** Mensagens que o drain juntou a este turno durante a janela de rajada (debounce.ts). */
+    carona_inbound_message_ids: z.array(z.string()).optional(),
   })
   .passthrough();
 
@@ -6155,6 +6157,7 @@ export async function inboundMessageSuperseded(
   conversationId: string,
   inboundMessageId: string,
   jobCreatedAt: Date,
+  caronaInboundMessageIds: readonly string[] = [],
 ): Promise<InboundSupersededResult | null> {
   const { rows } = await pool.query<{ sent_at: Date; newer_count: string }>(
     // Conta o que RESOLVEU a conversa por outro caminho: uma pessoa respondeu
@@ -6164,13 +6167,20 @@ export async function inboundMessageSuperseded(
     // decide se esta já foi respondida é a régua do turno anterior
     // (`ultimaInboundJaRespondida`, upstream #1609) — contar aqui deixava a
     // pergunta do cliente sem resposta nenhuma.
+    //
+    // E o inbound que veio DE CARONA neste job também não conta: o drain o
+    // juntou a este turno na janela de rajada (debounce.ts), então ele NÃO tem
+    // turno próprio — este é o turno dele. Contá-lo fazia o turno se descartar
+    // por causa das mensagens que ele mesmo carregava (produção, 2026-12-17:
+    // três mensagens em 14 s, nenhuma resposta).
     `select m.sent_at,
             (select count(*) from messages n
               where n.conversation_id = m.conversation_id and n.sent_at > m.sent_at
-                and not (n.direction = 'outbound' and n.sent_via = 'ai')) as newer_count
+                and not (n.direction = 'outbound' and n.sent_via = 'ai')
+                and not (n.direction = 'inbound' and n.id::text = any($4::text[]))) as newer_count
      from messages m
      where m.id = $1 and m.organization_id = $2 and m.conversation_id = $3`,
-    [inboundMessageId, organizationId, conversationId],
+    [inboundMessageId, organizationId, conversationId, caronaInboundMessageIds],
   );
   const row = rows[0];
   // mensagem sumiu (ex.: apagada) — segue o fluxo normal, deixa o erro aparecer adiante.
@@ -6229,6 +6239,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       payload.conversation_id,
       payload.inbound_message_id,
       job.created_at,
+      payload.carona_inbound_message_ids ?? [],
     );
     if (superseded !== null) {
       const runLog = withFields(deps.log, {

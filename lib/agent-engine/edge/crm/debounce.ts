@@ -34,26 +34,55 @@ import type pg from 'pg';
  * saía "done" sem erro nenhum, e nenhum turno rodava. Medido em produção
  * (2026-09-14): 6 mensagens ao longo de 7h, zero resposta, zero job novo — só o
  * coalescing silencioso repetido no mesmo job com `held_run_after` no payload.
+ *
+ * ⚠️ A carona fica ANOTADA no job (`carona_inbound_message_ids`). O turno é
+ * pinado na PRIMEIRA mensagem da rajada, e a guarda de mensagem superada
+ * (`inboundMessageSuperseded`, inbound-turn.ts) descarta o turno quando há
+ * inbound mais novo — supondo que ele tem turno próprio. A carona NÃO tem: sem
+ * a anotação, o turno se descartava por causa das mensagens que ele mesmo
+ * carregava, e ninguém respondia. Medido em produção (2026-12-17): três
+ * mensagens em 14 s, a 2ª e a 3ª de carona, turno pulado como "superado", job
+ * `done` sem erro, lead sem resposta — 5 rajadas assim em 30 dias.
+ *
+ * Achar e anotar é UM comando (`update ... returning`), com `skip locked`: se o
+ * claim estiver segurando a linha, a mensagem não pega carona e abre turno
+ * próprio, em vez de anotar num job que já começou a rodar.
  */
-const SQL_JOB_PARA_COALESCER = `select id from job_queue
- where organization_id = $1 and contact_id = $2
-   and kind = 'inbound_turn' and status = 'pending' and run_after > now()
-   and not (payload ? 'held_run_after')
- limit 1`;
+export const SQL_JOB_PARA_COALESCER = `update job_queue j
+   set payload = case
+         when $3::text is null then j.payload
+         else jsonb_set(j.payload, '{carona_inbound_message_ids}',
+                        coalesce(j.payload->'carona_inbound_message_ids', '[]'::jsonb) || to_jsonb($3::text))
+       end
+ where j.id = (select id from job_queue
+                where organization_id = $1 and contact_id = $2
+                  and kind = 'inbound_turn' and status = 'pending' and run_after > now()
+                  and not (payload ? 'held_run_after')
+                limit 1
+                for update skip locked)
+ returning j.id`;
 
 /** O que fazer com a mensagem que acabou de chegar. */
 export type DecisaoDeRajada =
   | { tipo: 'coalescido'; jobId: string }
   | { tipo: 'enfileirar'; runAfter: Date | undefined };
 
-/** Job pendente do contato que pode receber a mensagem de carona. */
+/** De quem é a rajada, e qual mensagem chegou agora (anotada como carona). */
+export interface AlvoDaRajada {
+  organizationId: string;
+  contactId: string;
+  inboundMessageId?: string | null;
+}
+
+/** Job pendente do contato que pode receber a mensagem de carona — e a anota nele. */
 export async function buscarJobParaCoalescer(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
 ): Promise<string | undefined> {
   const { rows } = await pool.query<{ id: string }>(SQL_JOB_PARA_COALESCER, [
     alvo.organizationId,
     alvo.contactId,
+    alvo.inboundMessageId ?? null,
   ]);
   return rows[0]?.id;
 }
@@ -95,7 +124,7 @@ export function debounceEfetivo(
 /** Decide entre carona em job existente e janela nova. */
 export async function decidirRajada(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   debounceMs: number,
   agora: number = Date.now(),
 ): Promise<DecisaoDeRajada> {
