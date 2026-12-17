@@ -68,4 +68,24 @@ describe("inboundMessageSuperseded", () => {
     const result = await inboundMessageSuperseded(pool, "org-1", "conv-1", "msg-1", jobCriadoAgora);
     expect(result).toBeNull();
   });
+
+  it("mensagens de CARONA da rajada vão para a consulta — elas não superam o próprio turno", async () => {
+    // Produção, 2026-12-17: três mensagens em 14 s, a 2ª e a 3ª de carona no job
+    // da 1ª, e o turno se descartava por causa delas. A semântica do SQL é provada
+    // contra Postgres real em tests/invariants/rajada-coalescida-nao-engole-turno.test.ts.
+    const query = vi.fn().mockResolvedValue({ rows: [{ sent_at: new Date(), newer_count: "0" }] });
+    const pool = { query } as unknown as pg.Pool;
+    const result = await inboundMessageSuperseded(pool, "org-1", "conv-1", "msg-1", new Date(), ["msg-2", "msg-3"]);
+    expect(result).toBeNull();
+    const [sql, params] = query.mock.calls[0]! as [string, unknown[]];
+    expect(sql).toContain("any($4::text[])");
+    expect(params[3]).toEqual(["msg-2", "msg-3"]);
+  });
+
+  it("sem carona informada, a lista vai vazia — comportamento de antes", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ sent_at: new Date(), newer_count: "1" }] });
+    const pool = { query } as unknown as pg.Pool;
+    await inboundMessageSuperseded(pool, "org-1", "conv-1", "msg-1", new Date());
+    expect((query.mock.calls[0]! as [string, unknown[]])[1][3]).toEqual([]);
+  });
 });
