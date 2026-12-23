@@ -9,8 +9,9 @@
  *    do mês seguinte — ou nenhum dos dois (o mês corrente). A forma é conferida
  *    aqui; o relógio (mês futuro, mês sem bloco fechado) em
  *    `lib/analytics/janela-canonica.ts`. Regras e porquês lá.
- *  - `granularidade` (só `/leads`): `total` | `semana` (os blocos fixos do mês:
- *    1–7, 8–14, 15–21, 22–fim). `dia` e `mes` saíram na 0.3.0.
+ *  - `granularidade` (só `/leads`): `total` | `quinzena` (os blocos fixos do
+ *    mês, `FRONTEIRAS_DOS_BLOCOS`: 1–15 e 16–fim). `dia`, `semana` e `mes`
+ *    saíram na 0.3.0.
  *  - `funil_id`: uuid; funil de outra organização responde igual a inexistente (404).
  *  - `dias_parado` (só `/pendencias`): um dos limiares fixos `DIAS_PARADO`.
  */
@@ -52,7 +53,7 @@ export function conferirJanela<T extends ComPeriodo>(v: T, ctx: z.RefinementCtx)
 
 export const funilId = z.uuid().optional();
 
-export const granularidade = z.enum(["total", "semana"]).default("total");
+export const granularidade = z.enum(["total", "quinzena"]).default("total");
 
 /**
  * Limiares de "parado" aceitos por `/pendencias`. Fixos de propósito: com

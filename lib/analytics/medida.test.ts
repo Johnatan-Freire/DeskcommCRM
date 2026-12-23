@@ -138,3 +138,26 @@ describe("Planilha: supressão primária e complementar", () => {
     expect(percentilProtegido(null, 0, "p50")).toEqual(ausente("nao_aplicavel", "denominador_zero"));
   });
 });
+
+describe("lista cortada pelo banco (restrição incompleta)", () => {
+  it("sem o corte, total − partes visíveis revela a parte pequena; com o corte declarado, as partes não saem", () => {
+    const completa = new Planilha(5)
+      .celula("t", 100)
+      .celula("a", 60)
+      .celula("b", 37);
+    completa.restricao("t", ["a", "b"]); // FALSA: falta um resto de 3
+    expect(completa.valor("a")).toBe(60);
+    expect(completa.valor("b")).toBe(37); // 100 − 60 − 37 = 3 vazaria
+
+    const declarada = new Planilha(5).celula("t", 100).celula("a", 60).celula("b", 37);
+    declarada.restricao("t", ["a", "b"], { incompleta: true });
+    expect(declarada.valor("t")).toBe(100);
+    expect(declarada.suprimida("a")).toBe(true);
+    expect(declarada.suprimida("b")).toBe(true);
+  });
+
+  it("ocultarTodas esconde tudo", () => {
+    const p = new Planilha(5).celula("x", 50).celula("y", 70).ocultarTodas();
+    expect(p.suprimida("x") && p.suprimida("y")).toBe(true);
+  });
+});

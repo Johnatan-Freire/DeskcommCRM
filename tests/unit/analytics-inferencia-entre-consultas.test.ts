@@ -3,8 +3,8 @@
  * escondido de 1 a 4.
  *
  * O atacante aqui é EXATO, não uma lista de truques: ele faz TODAS as consultas
- * que a API aceita sobre um mês — em cada passo (até o dia 8, 15, 22 e o mês
- * inteiro), sem agrupamento e agrupado por origem, com a série de blocos —, e
+ * que a API aceita sobre um mês — em cada passo (cada bloco fechado de
+ * FRONTEIRAS_DOS_BLOCOS e o mês inteiro), sem agrupamento e agrupado por origem, com a série de blocos —, e
  * transforma cada número que saiu à mostra numa equação linear sobre as
  * quantidades de base (bloco × status × origem). Depois pergunta, por álgebra
  * linear, se alguma quantidade NATURAL (soma de blocos consecutivos de um
@@ -18,12 +18,15 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { type Bloco, type JanelaCanonica, resolverJanela } from "@/lib/analytics/janela-canonica";
+import { type Bloco, FRONTEIRAS_DOS_BLOCOS, type JanelaCanonica, resolverJanela } from "@/lib/analytics/janela-canonica";
 import { calcularLeadsCanonico } from "@/lib/analytics/leads-canonico";
 import type { RespostaDeLeads } from "@/lib/analytics/respostas";
 
 const STATUS = ["ganhos", "perdidos", "abertos"] as const;
 const ORIGENS = ["meta_ads", "site", "indicacao"] as const;
+/** Blocos de um mês fechado: um a mais que as fronteiras. */
+const NB = FRONTEIRAS_DOS_BLOCOS.length + 1;
+const BLOCOS = [...Array(NB).keys()];
 
 /** PRNG determinístico (mulberry32): a mesma semente, os mesmos dados. */
 function prng(semente: number) {
@@ -41,7 +44,7 @@ function prng(semente: number) {
 type Dados = number[][][];
 
 function gerar(rand: () => number): Dados {
-  return [0, 1, 2, 3].map(() =>
+  return BLOCOS.map(() =>
     STATUS.map(() =>
       ORIGENS.map(() => {
         const r = rand();
@@ -84,7 +87,7 @@ function brutoDe(dados: Dados, blocos: readonly Bloco[], de: string, ate: string
 
 // ─── Álgebra: o espaço das equações publicadas ──────────────────────────────
 
-const N = 4 * 3 * 3;
+const N = NB * 3 * 3;
 const idx = (b: number, s: number, o: number) => b * 9 + s * 3 + o;
 
 /** Funcional = vetor de coeficientes sobre as quantidades de base. */
@@ -151,8 +154,8 @@ function equacoes(r: RespostaDeLeads, nBlocos: number, inicioDosBlocos: string[]
 /** Toda quantidade natural: blocos consecutivos × (um status ou todos) × (uma origem ou todas). */
 function quantidadesNaturais(): Array<{ nome: string; v: number[]; blocos: number[]; s: number[]; o: number[] }> {
   const out = [];
-  for (let i = 0; i < 4; i++)
-    for (let j = i; j < 4; j++) {
+  for (let i = 0; i < NB; i++)
+    for (let j = i; j < NB; j++) {
       const blocos = [...Array(j - i + 1).keys()].map((x) => x + i);
       for (const s of [...TODOS_S.map((x) => [x]), TODOS_S])
         for (const o of [...TODAS_O.map((x) => [x]), TODAS_O])
@@ -168,7 +171,7 @@ function valorReal(d: Dados, q: { blocos: number[]; s: number[]; o: number[] }):
 }
 
 async function atacar(dados: Dados, semProtecao: boolean): Promise<string[]> {
-  // Mês fechado e sem marco: os quatro passos foram publicados ao longo do mês.
+  // Mês fechado e sem marco: todos os passos foram publicados ao longo do mês.
   const final = resolverJanela({ de: "2026-11-01", ate: "2026-12-01" }, new Date("2026-12-23T15:00:00Z"), null);
   const inicios = final.blocos.map((b) => b.de);
   const espaco = new Espaco();
@@ -177,7 +180,7 @@ async function atacar(dados: Dados, semProtecao: boolean): Promise<string[]> {
     const naquele: JanelaCanonica = {
       ...final,
       ate: final.passos[j - 1]!,
-      parcial: j < 4,
+      parcial: j < final.passos.length,
       blocos: final.blocos.slice(0, j),
       passos: final.passos.slice(0, j),
     };
@@ -185,7 +188,7 @@ async function atacar(dados: Dados, semProtecao: boolean): Promise<string[]> {
     const ler = async (de: string, ate: string) => brutoDe(dados, final.blocos, de, ate, "origem");
     for (const agruparPor of [undefined, "origem" as const]) {
       const r = await calcularLeadsCanonico(naquele, ler, {
-        granularidade: "semana",
+        granularidade: "quinzena",
         agruparPor,
         semProtecaoEntreConsultas: semProtecao,
       });
@@ -220,6 +223,26 @@ describe("inferência entre consultas (0.3.0)", () => {
     expect(comVazamento).toBeGreaterThan(10);
   }, 120_000);
 
+  it("com mais de 20 origens (o banco soma o resto em __outros__), nenhuma origem sai", async () => {
+    // "outros" muda de membros entre passos: o modelo do auditor não vale e a
+    // origem inteira fica de fora; o total do mês continua à mostra.
+    const final = resolverJanela({ de: "2026-11-01", ate: "2026-12-01" }, new Date("2026-12-23T15:00:00Z"), null);
+    const ler = async (de: string, ate: string) => {
+      const n = ate === final.passos[0] ? 20 : 21;
+      const grupos = Array.from({ length: n }, (_, i) => ({
+        chave: i === 20 ? "__outros__" : `o${i}`, rotulo: null, grupos_somados: i === 20 ? 2 : 1,
+        leads: 30, ganhos: 10, perdidos: 10, abertos: 10,
+      }));
+      const t = { leads: 30 * n, ganhos: 10 * n, perdidos: 10 * n, abertos: 10 * n };
+      return { janela: { de, ate, fuso: "America/Sao_Paulo", aviso: null }, medido_em: "x", total: t, contatos_novos: null, serie: [], grupos };
+    };
+    const r = await calcularLeadsCanonico(final, ler, { granularidade: "total", agruparPor: "origem" });
+    expect(typeof r.total.leads).toBe("number");
+    expect(r.agrupamento && "grupos" in r.agrupamento).toBe(true);
+    if (r.agrupamento && "grupos" in r.agrupamento)
+      for (const g of r.agrupamento.grupos) for (const c of ["leads", ...STATUS] as const) expect(typeof g[c]).not.toBe("number");
+  });
+
   it("e ainda publica: com volumes de uma escola (≈ 200 leads/mês), os totais do mês saem à mostra", async () => {
     // Volumes da ordem dos da operação real (fase 1: 471 leads abertos; dezenas
     // de leads por semana, a maioria de anúncio). Poisson por bloco e origem;
@@ -237,14 +260,14 @@ describe("inferência entre consultas (0.3.0)", () => {
       }
       return k;
     };
-    const lambda = [40, 8, 2]; // meta_ads, site, indicacao — por bloco
+    const lambda = [160, 32, 8].map((x) => x / NB); // meta_ads, site, indicacao — por bloco (200/mês)
     const fatias = [0.1, 0.4, 0.5];
     const final = resolverJanela({ de: "2026-11-01", ate: "2026-12-01" }, new Date("2026-12-23T15:00:00Z"), null);
     const conta = { total: 0, totalVisivel: 0, origem: 0, origemVisivel: 0 };
     for (let t = 0; t < 30; t++) {
-      const dados: Dados = [0, 1, 2, 3].map(() => STATUS.map((_, s) => ORIGENS.map((_, o) => poisson(lambda[o]! * fatias[s]!))));
+      const dados: Dados = BLOCOS.map(() => STATUS.map((_, s) => ORIGENS.map((_, o) => poisson(lambda[o]! * fatias[s]!))));
       const r = await calcularLeadsCanonico(final, async (de, ate) => brutoDe(dados, final.blocos, de, ate, "origem"), {
-        granularidade: "semana",
+        granularidade: "quinzena",
         agruparPor: "origem",
       });
       for (const c of ["leads", ...STATUS] as const) {

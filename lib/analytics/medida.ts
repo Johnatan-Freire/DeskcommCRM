@@ -155,6 +155,7 @@ export class Planilha {
   private readonly valores = new Map<string, number>();
   private readonly chaves = new Map<string, string>();
   private readonly implicitas = new Set<string>();
+  private readonly ocultas = new Set<string>();
   private readonly restricoes: Restricao[] = [];
   private escondidas: Set<string> | null = null;
   private inviavel = false;
@@ -177,14 +178,40 @@ export class Planilha {
     return this;
   }
 
-  /** Declara `total = soma(partes)`. Total ausente da planilha é um total publicado alhures. */
-  restricao(total: string, partes: readonly string[]): this {
+  /**
+   * Declara `total = soma(partes)`. Total ausente da planilha é um total publicado alhures.
+   *
+   * `incompleta`: a lista de partes pode ter sido CORTADA pelo banco (top-N sem
+   * linha de "outros"). Aí a soma é falsa — e `total − soma das partes` é o
+   * resto cortado, que pode ser de 1 a 4. A relação não é declarada (o auditor
+   * não pode raciocinar com uma identidade falsa) e as partes nunca saem.
+   */
+  restricao(total: string, partes: readonly string[], opcoes: { incompleta?: boolean } = {}): this {
+    if (opcoes.incompleta) {
+      for (const p of partes) this.ocultar(p);
+      return this;
+    }
     if (!this.valores.has(total)) {
       this.valores.set(total, partes.reduce((s, p) => s + this.n(p), 0));
       this.chaves.set(total, total);
       this.implicitas.add(total);
     }
     this.restricoes.push({ total, partes });
+    this.escondidas = null;
+    return this;
+  }
+
+  /** A célula nunca sai, decida o auditor o que decidir. */
+  ocultar(id: string): this {
+    this.n(id);
+    this.ocultas.add(id);
+    this.escondidas = null;
+    return this;
+  }
+
+  /** Falha fechada: nenhuma célula da planilha sai. */
+  ocultarTodas(): this {
+    for (const id of this.valores.keys()) this.ocultas.add(id);
     this.escondidas = null;
     return this;
   }
@@ -202,6 +229,7 @@ export class Planilha {
       valores: new Map([...this.valores].map(([id, n]) => [ch(id), n])),
       restricoes: this.restricoes.map((r) => ({ total: ch(r.total), partes: r.partes.map(ch) })),
       implicitas: new Set([...this.implicitas].map(ch)),
+      ocultas: new Set([...this.ocultas].map(ch)),
     };
   }
 
@@ -212,7 +240,9 @@ export class Planilha {
       return { escondidas: r.escondidas[0]!, inviavel: r.inviavel };
     })();
     this.inviavel = d.inviavel;
-    this.escondidas = new Set([...this.chaves].filter(([, c]) => d.escondidas.has(c)).map(([id]) => id));
+    this.escondidas = new Set(
+      [...this.chaves].filter(([id, c]) => d.escondidas.has(c) || this.ocultas.has(id)).map(([id]) => id),
+    );
     return this.escondidas;
   }
 

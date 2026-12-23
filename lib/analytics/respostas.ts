@@ -315,6 +315,16 @@ export interface RespostaDeFunil {
   avisos: string[];
 }
 
+/**
+ * Cortes das funções SQL (`fn_analytics_*`, migration 8008): até 20 funis por
+ * lista, até 20 origens em matrículas, até 500 linhas de perda. Lista que chega
+ * no limite PODE ter sido cortada — a soma dela deixa de ser o total, e o total
+ * menos a soma revelaria o resto. Ver `Planilha.restricao(..., { incompleta })`.
+ */
+export const CORTE_DE_FUNIS = 20;
+export const CORTE_DE_ORIGENS_DE_MATRICULA = 20;
+export const CORTE_DE_LINHAS_DE_PERDA = 500;
+
 export function montarFunil(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDeFunil {
   const p = new Planilha(K_MINIMO, protecao);
   const passagem = lista(bruto.passagem);
@@ -346,6 +356,7 @@ export function montarFunil(bruto: Bruto, protecao?: OpcoesDaPlanilha): Resposta
     p.restricao(
       `coorte_total.${c}`,
       coorte.map((_, i) => `c${i}.${c}`),
+      { incompleta: coorte.length >= CORTE_DE_FUNIS },
     );
 
   const movimento = lista(bruto.movimento);
@@ -358,6 +369,7 @@ export function montarFunil(bruto: Bruto, protecao?: OpcoesDaPlanilha): Resposta
     p.restricao(
       `movimento_total.${c}`,
       movimento.map((_, i) => `m${i}.${c}`),
+      { incompleta: movimento.length >= CORTE_DE_FUNIS },
     );
 
   const tempos = lista(bruto.tempo_na_etapa);
@@ -557,6 +569,9 @@ export function montarPerdas(bruto: Bruto, protecao?: OpcoesDaPlanilha): Respost
     etapas.map(([e]) => `eta.${e}`),
   );
   // O total de perdidos no período também sai de /funil (fechamentos_no_periodo).
+  // Linhas no corte do banco: o total daqui seria MENOR que o de /funil, e a
+  // diferença revelaria o que foi cortado. Falha fechada.
+  if (lista(bruto.linhas).length >= CORTE_DE_LINHAS_DE_PERDA) p.ocultarTodas();
 
   p.publicar();
   const nomeDaEtapa = new Map<string, string | null>();
@@ -859,14 +874,18 @@ export function montarMatriculas(bruto: Bruto, protecao?: OpcoesDaPlanilha): Res
     p.celula(`o${i}.resto`, inteiro(o.pre_matriculas) - inteiro(o.matriculas_registradas), `${c}.resto`);
     p.restricao(`o${i}`, [`o${i}.reg`, `o${i}.resto`]);
   });
+  const cortada = origens.length >= CORTE_DE_ORIGENS_DE_MATRICULA;
   p.restricao(
     "total",
     origens.map((_, i) => `o${i}`),
+    { incompleta: cortada },
   );
   p.restricao(
     "s.matriculas_registradas",
     origens.map((_, i) => `o${i}.reg`),
+    { incompleta: cortada },
   );
+  if (cortada) origens.forEach((_, i) => p.ocultar(`o${i}.resto`));
 
   p.publicar();
   return {

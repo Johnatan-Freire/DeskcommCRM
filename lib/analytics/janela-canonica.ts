@@ -14,7 +14,7 @@
  *     ainda não tem bloco fechado). Não há janela de vários meses: quem quer
  *     três meses pede os três, e soma só o que saiu à mostra.
  *
- *  2. O mês é cortado em BLOCOS FIXOS: dias 1–7, 8–14, 15–21 e 22–fim. O mês
+ *  2. O mês é cortado em BLOCOS FIXOS: dias 1–15 e 16–fim (quinzenas). O mês
  *     corrente sai só até o fim do último bloco FECHADO — nunca "até hoje",
  *     porque um total que cresce todo dia entrega, pela diferença de um dia
  *     para o outro, o número de cada dia.
@@ -23,11 +23,11 @@
  *     (UTC−12). Assim a regra não depende de ler o fuso da organização: no
  *     pior caso (São Paulo) o bloco é liberado até 9 horas depois da meia-noite.
  *
- *  4. Cada recorte publicado do mês (até o dia 8, 15, 22 e o mês inteiro) é um
- *     PASSO. A resposta de um passo é calculada levando em conta tudo o que os
- *     passos anteriores do mesmo mês publicaram (`Planilha`, relação
- *     `diferenca`): se a diferença entre os dois revelaria um número de 1 a k−1,
- *     a célula do passo novo é escondida. Os passos são recalculados a cada
+ *  4. Cada recorte publicado do mês (até o dia 15 e o mês inteiro) é um
+ *     PASSO. A resposta de um passo é decidida pelo auditor exato
+ *     (`auditor.ts`), levando em conta tudo o que os passos anteriores do mesmo
+ *     mês publicaram: se alguma combinação de números à mostra revelaria um
+ *     número de 1 a k−1, a célula do passo novo é escondida. Os passos são recalculados a cada
  *     chamada, na ordem, a partir dos dados — não há memória a guardar.
  *
  *  5. Meses que fecharam ANTES de a API ter sido ligada com dados reais nunca
@@ -40,7 +40,13 @@ import { auditar, type PassoAuditavel } from "./auditor";
 import { K_MINIMO, type OpcoesDaPlanilha } from "./medida";
 
 /** Último dia (exclusivo) de cada bloco, como dia do mês; o último bloco vai até o fim. */
-export const FRONTEIRAS_DOS_BLOCOS = [8, 15, 22] as const;
+/**
+ * Quinzenas, e não semanas: medido com volumes de uma escola (~200 leads/mês),
+ * blocos de 7 dias deixavam só ~20% dos totais do mês à mostra — o acréscimo
+ * semanal de um status costuma ser de 1 a 4, e a diferença entre dois passos o
+ * revelaria. Com quinzenas, ≥ 90% (teste `analytics-inferencia-entre-consultas`).
+ */
+export const FRONTEIRAS_DOS_BLOCOS = [16] as const;
 
 const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
 

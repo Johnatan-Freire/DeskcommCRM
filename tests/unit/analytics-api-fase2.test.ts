@@ -376,7 +376,7 @@ describe("parâmetros", () => {
 
   it("parâmetros diferentes não dividem cache", async () => {
     await leads(req("/leads?de=2026-11-01&ate=2026-12-01", T.a));
-    await leads(req(`/leads?de=2026-11-01&ate=2026-12-01&granularidade=semana`, T.a));
+    await leads(req(`/leads?de=2026-11-01&ate=2026-12-01&granularidade=quinzena`, T.a));
     expect(deps.agregar).toHaveBeenCalledTimes(2);
   });
 });
@@ -398,7 +398,7 @@ describe("atribuição por anúncio (R1)", () => {
   });
 
   it.each(["anuncio", "campanha"])(
-    "agrupar_por=%s → agrupamento indisponível, sem pedir o agrupamento ao banco",
+    "agrupar_por=%s → agrupamento indisponível, sem pedir esse agrupamento ao banco",
     async (por) => {
       const res = await leads(req(`/leads?agrupar_por=${por}`, T.a));
       expect(res.status).toBe(200);
@@ -408,7 +408,9 @@ describe("atribuição por anúncio (R1)", () => {
         disponibilidade: "indisponivel",
         motivo: "aguardando_validacao_r1",
       });
-      expect(deps.agregar.mock.calls[0]?.[2]?.[3]).toBeNull();
+      // 0.3.0: a rota lê sempre a tabela inteira por ORIGEM (o auditor decide
+      // sobre a mesma estrutura em toda consulta); anúncio/campanha nunca vão ao banco.
+      for (const chamada of deps.agregar.mock.calls) expect(chamada[2]?.[3]).toBe("origem");
     },
   );
 });

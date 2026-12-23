@@ -5,7 +5,7 @@
  * natural de 1 a k−1 seja deduzível de tudo o que os passos publicaram, por
  * qualquer combinação de somas e subtrações. "Quantidade natural" = o número de
  * uma célula (chave) restrito a blocos consecutivos do mês: o mês até o dia 15
- * de um status, a semana do meio de uma origem, o bloco 4 do total.
+ * de um status, a segunda quinzena de uma origem, o mês inteiro do total.
  *
  * Modelo: cada chave tem uma quantidade POR BLOCO (`a[chave][b]`); o que um
  * passo j publica de uma chave é a soma dos blocos 1..j. As restrições da
@@ -33,6 +33,8 @@ export interface PassoAuditavel {
   restricoes: ReadonlyArray<{ total: string; partes: readonly string[] }>;
   /** Chaves que esta resposta não publica (totais publicados por outro endpoint). */
   implicitas: ReadonlySet<string>;
+  /** Chaves que nunca saem (lista que o banco pode ter cortado): escondidas, sem escolha. */
+  ocultas?: ReadonlySet<string>;
 }
 
 export interface DecisaoDoAuditor {
@@ -216,6 +218,10 @@ export function auditar(passos: readonly PassoAuditavel[], opcoes: OpcoesDoAudit
       const escolhiveis: string[] = [];
       const visiveis = new Set<string>();
       for (const c of chaves) {
+        if (passos[j]!.ocultas?.has(c)) {
+          escondidas[j]!.add(c);
+          continue;
+        }
         if (implicita(c)) {
           if (!pequeno(valor(j, c))) visiveis.add(c); // publicado alhures: conta como visto
           continue;

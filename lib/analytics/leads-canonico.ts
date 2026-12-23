@@ -29,7 +29,7 @@ const CAMPOS = ["leads", "ganhos", "perdidos", "abertos"] as const;
 export type LerLeads = (de: string, ate: string) => Promise<Record<string, unknown>>;
 
 export interface OpcoesDeLeadsCanonico {
-  granularidade: "total" | "semana";
+  granularidade: "total" | "quinzena";
   agruparPor?: AgruparLeadsPor;
   /** SÓ para o teste-controle de inferência: cada passo auditado sozinho (sem memória). */
   semProtecaoEntreConsultas?: boolean;
@@ -55,7 +55,7 @@ export async function calcularLeadsCanonico(
     bases.push(base);
     let e: PassoAuditavel | undefined;
     montarLeads(base, {
-      granularidade: "semana",
+      granularidade: "quinzena",
       agruparPor: "origem",
       protecao: { decisao: { escondidas: new Set(), inviavel: false }, capturar: (x) => (e = x) },
     });
@@ -73,18 +73,33 @@ export async function calcularLeadsCanonico(
     : auditar(estruturas, { k: K_MINIMO, blocoDaChave });
   const j = opcoes.semProtecaoEntreConsultas ? 0 : ultimo;
 
+  // O banco corta em 20 grupos e soma o resto em `__outros__` — a CADA leitura.
+  // Quem entra em "outros" pode mudar de um passo para o outro, e o auditor
+  // trata a chave como a mesma quantidade em todos os passos. Para não confiar
+  // num modelo falso: do primeiro passo com `__outros__` em diante, nenhuma
+  // célula por origem sai. Esconder a mais é sempre seguro (o que o atacante vê
+  // só diminui) e o total do mês não depende disto.
+  const primeiroComOutros = estruturas.findIndex((e) => e.valores.has("origem:__outros__.leads"));
+  if (primeiroComOutros >= 0) {
+    for (let p = primeiroComOutros; p < estruturas.length; p++) {
+      const alvo = opcoes.semProtecaoEntreConsultas ? (p === ultimo ? 0 : -1) : p;
+      if (alvo < 0) continue;
+      for (const chave of estruturas[p]!.valores.keys()) if (chave.startsWith("origem:")) decisao.escondidas[alvo]!.add(chave);
+    }
+  }
+
   // Agrupamento pedido e liberado → mostra a origem; anúncio/campanha antes da
   // R1 → "indisponível"; sem pedido → sem agrupamento. A decisão é a mesma.
   const liberado = agrupamentoLiberado(opcoes.agruparPor);
   const base = bases[ultimo]!;
   const r = montarLeads(opcoes.agruparPor && liberado ? base : { ...base, grupos: null }, {
-    granularidade: "semana",
+    granularidade: "quinzena",
     agruparPor: opcoes.agruparPor,
     protecao: { decisao: { escondidas: decisao.escondidas[j]!, inviavel: decisao.inviavel } },
   });
   return {
     ...r,
-    serie: opcoes.granularidade === "semana" ? r.serie : null,
+    serie: opcoes.granularidade === "quinzena" ? r.serie : null,
     avisos: [...r.avisos, ...avisosDaJanelaCanonica(janela)],
   };
 }
