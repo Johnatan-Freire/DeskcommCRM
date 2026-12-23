@@ -143,9 +143,10 @@ function brutoPara(nome: string, org: string, args: unknown[]): Record<string, u
   const lado = (org === ORG_A ? brutos.A : brutos.B) as Record<string, Record<string, unknown>>;
   if (nome === "leads") {
     const agrupar = args[3];
+    // 0.3.0: a rota lê a série diária por origem.
     const chave =
-      agrupar === "funil"
-        ? "leads_semana_funil"
+      agrupar === "origem" && args[2] === "dia"
+        ? "leads_dia_origem"
         : agrupar === "origem"
           ? "leads_total_origem"
           : "leads_total_bloqueado";
@@ -154,11 +155,11 @@ function brutoPara(nome: string, org: string, args: unknown[]): Record<string, u
   return structuredClone(lado[nome] ?? {});
 }
 
-// 0.3.0: a janela depende do relógio. Relógio fixo em 23/12/2026 (blocos de
-// dezembro até o dia 22 fechados) e o marco dos passos em dezembro: novembro,
-// o mês destes testes, fechou antes de a API ser ligada e é UM cálculo. Os
-// passos (vários cálculos por mês) têm prova própria em
-// `tests/unit/analytics-janela-canonica.test.ts`.
+// 0.3.0: a janela depende do relógio. Relógio fixo em 23/12/2026 (a 1ª quinzena
+// de dezembro fechada) e o marco dos passos em dezembro: novembro, o mês destes
+// testes, fechou antes de a API ser ligada e é UM cálculo. Os passos (vários
+// cálculos por mês) têm prova própria em `tests/unit/analytics-janela-canonica.test.ts`
+// e em `tests/unit/analytics-inferencia-entre-consultas.test.ts`.
 const AGORA = new Date("2026-12-23T15:00:00Z");
 
 afterEach(() => {

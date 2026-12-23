@@ -115,10 +115,12 @@ geradas a partir da semente `tests/fixtures/analytics-semente.ts` pelos montador
 complementar, configuração ausente, atribuição aguardando a R1 e matrícula paga inexistente.
 `medido_em` é fixo; os números de `/pendencias` valem para o dia em que foram geradas.
 
-**Atenção (0.3.0):** as fixtures ainda são as da 0.2.0. `leads.semana-por-funil.json` mostra
-`agrupar_por=funil`, que não existe mais (o exemplo saiu do contrato), e nenhuma fixture
-mostra ainda a série por quinzena nem o aviso de mês em curso. A forma de cada resposta
-está no contrato; a regeneração das fixtures é pendência.
+As fixtures são da 0.3.0 e saem pelo mesmo caminho das rotas (janela canônica de
+novembro de 2026, mês encerrado, auditada). `leads.quinzena.json` mostra a série por
+quinzena. Comparadas às da 0.2.0, uma célula a mais some em `leads.origem.json`: os leads de
+`meta_ads`. Com ela à mostra, total de leads − `meta_ads` − abertos revelaria as perdas de
+`site` (3) — uma dedução que a regra da 0.2.0 não via. Nenhuma fixture mostra o aviso de mês
+em curso (a semente é de um mês encerrado); a forma dele está no contrato.
 
 ## 10. Janela canônica, supressão e migração 0.2.0 → 0.3.0
 

@@ -6,7 +6,7 @@
       "ate": "2026-12-01",
       "fuso": "America/Sao_Paulo",
       "medido_em": "2026-12-16T12:00:00.000Z",
-      "versao_definicoes": "2026-12-16.2",
+      "versao_definicoes": "2026-12-23.2",
       "k_minimo": 5,
       "indicadores": [
         "tempo_de_primeira_resposta"

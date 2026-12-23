@@ -6,7 +6,7 @@
       "ate": "2026-12-01",
       "fuso": "America/Sao_Paulo",
       "medido_em": "2026-12-16T12:00:00.000Z",
-      "versao_definicoes": "2026-12-16.2",
+      "versao_definicoes": "2026-12-23.2",
       "k_minimo": 5,
       "indicadores": [
         "conversao_por_etapa",
@@ -147,15 +147,20 @@
             "motivo": "protecao_de_amostra"
           },
           "ganhos": 6,
-          "perdidos": 5,
+          "perdidos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
           "abertos": {
             "valor": null,
             "disponibilidade": "suprimido",
             "motivo": "protecao_de_amostra"
           },
           "taxa_de_fechamento_entre_encerrados": {
-            "valor": 0.5455,
-            "n": 11
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
           },
           "ganhos_sobre_leads_da_coorte": {
             "valor": null,

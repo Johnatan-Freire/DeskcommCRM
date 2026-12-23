@@ -660,7 +660,7 @@ describe("identidade dedicada (DSK-INT-03.1)", () => {
     await expect(conferirIdentidade(executor)).resolves.toBeUndefined();
   });
 
-  it("as respostas pelo executor são as mesmas das fixtures publicadas (contrato 0.2.0)", async () => {
+  it("as respostas pelo executor são as mesmas das fixtures publicadas (contrato 0.3.0)", async () => {
     // Fixtures geradas ANTES da identidade dedicada (commit a01c1cf8cb). Fora as
     // que dependem do relógio (`/saude` e `/pendencias` são fotografia do agora).
     const fixture = JSON.parse(
@@ -675,7 +675,7 @@ describe("identidade dedicada (DSK-INT-03.1)", () => {
       const f = fixture[rotulo];
       const pares: Array<[string, Promise<Record<string, unknown>>]> = [
         ["leads_total_origem", agregar("leads", org, [de, ate, "total", "origem", null])],
-        ["leads_semana_funil", agregar("leads", org, [de, ate, "semana", "funil", null])],
+        ["leads_dia_origem", agregar("leads", org, [de, ate, "dia", "origem", null])],
         ["leads_total_anuncio", agregar("leads", org, [de, ate, "total", "anuncio", null])],
         ["funil", agregar("funil", org, [de, ate, null])],
         ["perdas", agregar("perdas", org, [de, ate, null, CANONICOS])],

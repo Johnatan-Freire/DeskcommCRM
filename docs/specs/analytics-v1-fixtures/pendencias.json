@@ -6,7 +6,7 @@
       "ate": null,
       "fuso": null,
       "medido_em": "2026-12-16T12:00:00.000Z",
-      "versao_definicoes": "2026-12-16.2",
+      "versao_definicoes": "2026-12-23.2",
       "k_minimo": 5,
       "indicadores": [
         "leads_sem_atendimento",

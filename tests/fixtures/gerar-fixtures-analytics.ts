@@ -22,10 +22,11 @@ import path from "node:path";
 
 import pg from "pg";
 
+import { calcularEmPassos, resolverJanela } from "@/lib/analytics/janela-canonica";
+import { calcularLeadsCanonico } from "@/lib/analytics/leads-canonico";
 import {
   montarFollowup,
   montarFunil,
-  montarLeads,
   montarMatriculas,
   montarPendencias,
   montarPerdas,
@@ -45,9 +46,11 @@ const CHAMADAS = {
     "select public.fn_analytics_leads($1::uuid, $2::date, $3::date, $4::text, $5::text, $6::uuid) as r",
     [de, ate, "total", "origem", null],
   ],
-  leads_semana_funil: [
+  // 0.3.0: a rota de /leads lê SEMPRE a série diária por origem (o recorte em
+  // quinzenas e a supressão são feitos em TypeScript sobre ela).
+  leads_dia_origem: [
     "select public.fn_analytics_leads($1::uuid, $2::date, $3::date, $4::text, $5::text, $6::uuid) as r",
-    [de, ate, "semana", "funil", null],
+    [de, ate, "dia", "origem", null],
   ],
   leads_total_anuncio: [
     "select public.fn_analytics_leads($1::uuid, $2::date, $3::date, $4::text, $5::text, $6::uuid) as r",
@@ -124,26 +127,27 @@ async function main() {
   );
 
   const A = brutos.A as Record<keyof typeof CHAMADAS, Record<string, unknown>>;
+  // As respostas de exemplo saem pelo MESMO caminho das rotas 0.3.0: janela
+  // canônica do mês da semente, auditada. Marco no mês seguinte: o mês da semente
+  // fechou antes de a API ser ligada, então é um passo só.
+  const janela = resolverJanela({ de, ate }, new Date(MEDIDO_EM), ate.slice(0, 7));
+  const leDia = async () => A.leads_dia_origem;
+  const umPasso = <R>(bruto: Record<string, unknown>, montar: (b: Record<string, unknown>, p: Parameters<typeof montarFunil>[1]) => R) =>
+    calcularEmPassos(janela, async () => bruto, (b, protecao) => montar(b, protecao));
   const exemplos: Record<string, unknown> = {
     "saude.dados": montarSaude(A.saude),
-    "leads.origem": montarLeads(A.leads_total_origem, {
-      granularidade: "total",
-      agruparPor: "origem",
-    }),
-    "leads.semana-por-funil": montarLeads(A.leads_semana_funil, {
-      granularidade: "semana",
-      agruparPor: "funil",
-    }),
-    "leads.anuncio-aguardando-r1": montarLeads(A.leads_total_bloqueado, {
+    "leads.origem": await calcularLeadsCanonico(janela, leDia, { granularidade: "total", agruparPor: "origem" }),
+    "leads.quinzena": await calcularLeadsCanonico(janela, leDia, { granularidade: "quinzena" }),
+    "leads.anuncio-aguardando-r1": await calcularLeadsCanonico(janela, leDia, {
       granularidade: "total",
       agruparPor: "anuncio",
     }),
-    funil: montarFunil(A.funil),
-    perdas: montarPerdas(A.perdas),
-    "atendimento-tempos": montarTempos(A.atendimento_tempos),
-    followup: montarFollowup(A.followup),
+    funil: await umPasso(A.funil, montarFunil),
+    perdas: await umPasso(A.perdas, montarPerdas),
+    "atendimento-tempos": await umPasso(A.atendimento_tempos, montarTempos),
+    followup: await umPasso(A.followup, montarFollowup),
     pendencias: montarPendencias(A.pendencias),
-    matriculas: montarMatriculas(A.matriculas),
+    matriculas: await umPasso(A.matriculas, montarMatriculas),
   };
   const destino = path.join(raiz, "docs/specs/analytics-v1-fixtures");
   mkdirSync(destino, { recursive: true });

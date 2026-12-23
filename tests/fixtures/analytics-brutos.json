@@ -60,27 +60,111 @@
       "medido_em": "2026-12-16T12:00:00.000Z",
       "contatos_novos": 9
     },
-    "leads_semana_funil": {
+    "leads_dia_origem": {
       "serie": [
         {
           "leads": 0,
           "ganhos": 0,
           "abertos": 0,
-          "periodo": "2026-10-26",
+          "periodo": "2026-11-01",
           "perdidos": 0
         },
         {
-          "leads": 20,
-          "ganhos": 6,
-          "abertos": 9,
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
           "periodo": "2026-11-02",
+          "perdidos": 0
+        },
+        {
+          "leads": 14,
+          "ganhos": 6,
+          "abertos": 3,
+          "periodo": "2026-11-03",
           "perdidos": 5
+        },
+        {
+          "leads": 6,
+          "ganhos": 0,
+          "abertos": 6,
+          "periodo": "2026-11-04",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-05",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-06",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-07",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-08",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-09",
+          "perdidos": 0
         },
         {
           "leads": 2,
           "ganhos": 0,
           "abertos": 2,
-          "periodo": "2026-11-09",
+          "periodo": "2026-11-10",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-11",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-12",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-13",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-14",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-15",
           "perdidos": 0
         },
         {
@@ -94,7 +178,91 @@
           "leads": 0,
           "ganhos": 0,
           "abertos": 0,
+          "periodo": "2026-11-17",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-18",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-19",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-20",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-21",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-22",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
           "periodo": "2026-11-23",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-24",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-25",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-26",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-27",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-28",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-29",
           "perdidos": 0
         },
         {
@@ -113,21 +281,30 @@
       },
       "grupos": [
         {
-          "chave": "0a000000-0000-4000-8000-0000000000f1",
-          "leads": 20,
-          "ganhos": 6,
-          "rotulo": "Comercial",
-          "abertos": 9,
-          "perdidos": 5,
+          "chave": "manual",
+          "leads": 8,
+          "ganhos": 0,
+          "rotulo": null,
+          "abertos": 8,
+          "perdidos": 0,
           "grupos_somados": 1
         },
         {
-          "chave": "0a000000-0000-4000-8000-0000000000f2",
-          "leads": 2,
+          "chave": "meta_ads",
+          "leads": 8,
+          "ganhos": 6,
+          "rotulo": null,
+          "abertos": 0,
+          "perdidos": 2,
+          "grupos_somados": 1
+        },
+        {
+          "chave": "site",
+          "leads": 6,
           "ganhos": 0,
-          "rotulo": "Secundario",
-          "abertos": 2,
-          "perdidos": 0,
+          "rotulo": null,
+          "abertos": 3,
+          "perdidos": 3,
           "grupos_somados": 1
         }
       ],
@@ -725,20 +902,62 @@
       "medido_em": "2026-12-16T12:00:00.000Z",
       "contatos_novos": 30
     },
-    "leads_semana_funil": {
+    "leads_dia_origem": {
       "serie": [
         {
           "leads": 0,
           "ganhos": 0,
           "abertos": 0,
-          "periodo": "2026-10-26",
+          "periodo": "2026-11-01",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-02",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-03",
           "perdidos": 0
         },
         {
           "leads": 30,
           "ganhos": 30,
           "abertos": 0,
-          "periodo": "2026-11-02",
+          "periodo": "2026-11-04",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-05",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-06",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-07",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-08",
           "perdidos": 0
         },
         {
@@ -752,6 +971,48 @@
           "leads": 0,
           "ganhos": 0,
           "abertos": 0,
+          "periodo": "2026-11-10",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-11",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-12",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-13",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-14",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-15",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
           "periodo": "2026-11-16",
           "perdidos": 0
         },
@@ -759,7 +1020,91 @@
           "leads": 0,
           "ganhos": 0,
           "abertos": 0,
+          "periodo": "2026-11-17",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-18",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-19",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-20",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-21",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-22",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
           "periodo": "2026-11-23",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-24",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-25",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-26",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-27",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-28",
+          "perdidos": 0
+        },
+        {
+          "leads": 0,
+          "ganhos": 0,
+          "abertos": 0,
+          "periodo": "2026-11-29",
           "perdidos": 0
         },
         {
@@ -778,10 +1123,10 @@
       },
       "grupos": [
         {
-          "chave": "0b000000-0000-4000-8000-0000000000f1",
+          "chave": "meta_ads",
           "leads": 30,
           "ganhos": 30,
-          "rotulo": "Funil B",
+          "rotulo": null,
           "abertos": 0,
           "perdidos": 0,
           "grupos_somados": 1
