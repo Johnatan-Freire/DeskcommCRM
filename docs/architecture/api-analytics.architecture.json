@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "API Analytics 0.3.0",
+    "subtitle": "Indicadores comerciais agregados para consumidor externo (MCP), sem dado pessoal",
+    "output": "api-analytics.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "fora", "label": "Consumidor" },
+    { "id": "rota", "label": "Pipeline da rota" },
+    { "id": "protecao", "label": "Proteção de amostra" },
+    { "id": "dados", "label": "Banco" },
+    { "id": "registro", "label": "Registro e tela" }
+  ],
+  "mainPath": ["mcp", "executar", "janela", "agregar", "auditor", "resposta"],
+  "nodes": [
+    { "id": "mcp", "lane": "fora", "col": 1, "type": "service", "label": "MCP capital-code-crm (token dsk_ de análise)" },
+    { "id": "tela", "lane": "registro", "col": 1, "type": "frontend", "label": "Configurações › Tokens de API (escopos analytics:*, 90 dias)" },
+    { "id": "executar", "lane": "rota", "col": 2, "type": "lib", "label": "executarLeitura: https → token+escopo → cota → parâmetros → cache" },
+    { "id": "janela", "lane": "rota", "col": 3, "type": "lib", "label": "janela-canonica: um mês, quinzenas, passos desde ANALYTICS_PASSOS_DESDE" },
+    { "id": "agregar", "lane": "dados", "col": 3, "type": "database", "label": "fn_analytics_* via analytics_executor (só EXECUTE, read-only, 5 s)" },
+    { "id": "auditor", "lane": "protecao", "col": 4, "type": "lib", "label": "auditor exato: k = 5 entre todos os passos do mês, falha fechada" },
+    { "id": "planilha", "lane": "protecao", "col": 5, "type": "lib", "label": "Planilha: restrições, listas cortadas, ocultas" },
+    { "id": "resposta", "lane": "rota", "col": 5, "type": "api", "label": "/api/v1/analytics/* (JSON; suprimido ≠ zero)" },
+    { "id": "auditoria", "lane": "registro", "col": 5, "type": "table", "label": "api_audit_log: analytics.read / analytics.denied" }
+  ],
+  "edges": [
+    { "id": "0", "from": "tela", "to": "mcp", "label": "emite token de finalidade analytics" },
+    { "id": "1", "from": "mcp", "to": "executar", "label": "GET com Bearer dsk_" },
+    { "id": "2", "from": "executar", "to": "janela", "label": "parâmetros validados (Zod estrito)" },
+    { "id": "3", "from": "janela", "to": "agregar", "label": "uma leitura por passo" },
+    { "id": "4", "from": "agregar", "to": "planilha", "label": "estrutura de cada passo" },
+    { "id": "5", "from": "planilha", "to": "auditor", "label": "células e restrições por chave" },
+    { "id": "6", "from": "auditor", "to": "resposta", "label": "o que esconder no último passo" },
+    { "id": "7", "from": "resposta", "to": "mcp", "label": "agregado com régua e avisos" },
+    { "id": "8", "from": "executar", "to": "auditoria", "label": "toda leitura e toda recusa" },
+    { "id": "9", "from": "executar", "to": "mcp", "label": "400 com motivo / 403 / 429 / 503 — nunca zero no lugar de erro" }
+  ]
+}
