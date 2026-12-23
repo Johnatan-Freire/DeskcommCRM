@@ -11,7 +11,12 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { agregar } from "@/lib/analytics/banco";
-import { conferirPeriodo, periodo } from "@/lib/analytics/parametros";
+import {
+  avisosDaJanelaCanonica,
+  calcularEmPassos,
+  resolverJanela,
+} from "@/lib/analytics/janela-canonica";
+import { conferirJanela, periodo } from "@/lib/analytics/parametros";
 import { montarFollowup } from "@/lib/analytics/respostas";
 import { executarLeitura } from "@/lib/analytics/rota";
 
@@ -25,13 +30,17 @@ export async function GET(req: NextRequest): Promise<Response> {
     parametros: z
       .object({ ...periodo })
       .strict()
-      .superRefine(conferirPeriodo),
+      .superRefine(conferirJanela),
     leDadosDoTenant: true,
     cacheSeg: 300,
     async calcular(ctx) {
-      const p = ctx.parametros;
-      const bruto = await agregar("followup", ctx.organizationId, [p.de ?? null, p.ate ?? null]);
-      return montarFollowup(bruto);
+      const janela = resolverJanela(ctx.parametros, ctx.agora, undefined, "so_mes_fechado");
+      const r = await calcularEmPassos(
+        janela,
+        (ate) => agregar("followup", ctx.organizationId, [janela.de, ate]),
+        (bruto, protecao) => montarFollowup(bruto, protecao),
+      );
+      return { ...r, avisos: [...r.avisos, ...avisosDaJanelaCanonica(janela)] };
     },
   });
 }

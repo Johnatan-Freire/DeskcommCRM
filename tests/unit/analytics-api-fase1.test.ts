@@ -451,7 +451,7 @@ describe("conteúdo das duas rotas", () => {
     expect(res.status).toBe(200);
     const { data } = await corpo(res);
     expect(data.status).toBe("ok");
-    expect(data.versao_api).toBe("0.2.0");
+    expect(data.versao_api).toBe("0.3.0");
     expect(deps.agregar).toHaveBeenCalledWith("saude", ORG_A, []);
     expect(data.medido_em).toBe("2026-12-16T12:00:00Z");
     expect(data.dados.cobertura.leads_meta_ads_com_ad_id).toEqual({ valor: 0.9, n: 20 });

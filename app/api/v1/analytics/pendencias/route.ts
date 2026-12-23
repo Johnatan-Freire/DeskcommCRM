@@ -11,7 +11,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { agregar } from "@/lib/analytics/banco";
-import { funilId } from "@/lib/analytics/parametros";
+import { diasParado, funilId } from "@/lib/analytics/parametros";
 import { montarPendencias } from "@/lib/analytics/respostas";
 import { executarLeitura } from "@/lib/analytics/rota";
 
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     custo: 3,
     parametros: z
       .object({
-        dias_parado: z.coerce.number().int().min(1).max(90).default(7),
+        dias_parado: diasParado,
         funil_id: funilId,
       })
       .strict(),

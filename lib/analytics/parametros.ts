@@ -5,15 +5,18 @@
  * possíveis são poucos de propósito — cada combinação a mais é uma forma a mais
  * de isolar uma célula pequena por diferença entre consultas.
  *
- *  - `de` / `ate`: dias inteiros (`AAAA-MM-DD`), janela `[de, ate)` no fuso da
- *    organização; ausentes = os 30 dias que terminam hoje; no máximo 366 dias.
- *  - `granularidade`: `total` | `dia` (até 92 dias) | `semana` | `mes`.
+ *  - `de` / `ate` (0.3.0): UM mês do calendário — `de` = dia 1, `ate` = dia 1
+ *    do mês seguinte — ou nenhum dos dois (o mês corrente). A forma é conferida
+ *    aqui; o relógio (mês futuro, mês sem bloco fechado) em
+ *    `lib/analytics/janela-canonica.ts`. Regras e porquês lá.
+ *  - `granularidade` (só `/leads`): `total` | `semana` (os blocos fixos do mês:
+ *    1–7, 8–14, 15–21, 22–fim). `dia` e `mes` saíram na 0.3.0.
  *  - `funil_id`: uuid; funil de outra organização responde igual a inexistente (404).
+ *  - `dias_parado` (só `/pendencias`): um dos limiares fixos `DIAS_PARADO`.
  */
 import { z } from "zod";
 
-export const PERIODO_MAXIMO_DIAS = 366;
-export const PERIODO_MAXIMO_POR_DIA = 92;
+import { motivoDeJanelaInvalida } from "./janela-canonica";
 
 const dia = z
   .string()
@@ -28,41 +31,38 @@ const dia = z
     );
   }, "data inexistente");
 
-function dias(de: string, ate: string): number {
-  return Math.round((Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86_400_000);
-}
-
 export const periodo = {
   de: dia.optional(),
   ate: dia.optional(),
 };
 
-type ComPeriodo = { de?: string; ate?: string; granularidade?: string };
+type ComPeriodo = { de?: string; ate?: string };
 
-/** Regras de período que dependem de mais de um campo. */
-export function conferirPeriodo<T extends ComPeriodo>(v: T, ctx: z.RefinementCtx): void {
-  if (v.de && v.ate) {
-    const n = dias(v.de, v.ate);
-    if (n <= 0) ctx.addIssue({ code: "custom", path: ["ate"], message: "periodo_invertido" });
-    if (n > PERIODO_MAXIMO_DIAS)
-      ctx.addIssue({ code: "custom", path: ["de"], message: "periodo_longo_demais" });
-    if (v.granularidade === "dia" && n > PERIODO_MAXIMO_POR_DIA) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["granularidade"],
-        message: "granularidade_fina_demais",
-      });
-    }
-  } else if (v.de || v.ate) {
-    // Metade da janela é ambígua: o servidor não completa uma ponta por conta própria.
+/** A forma canônica da janela (um mês do calendário, ou nenhuma). */
+export function conferirJanela<T extends ComPeriodo>(v: T, ctx: z.RefinementCtx): void {
+  const motivo = motivoDeJanelaInvalida(v.de, v.ate);
+  if (motivo) {
     ctx.addIssue({
       code: "custom",
-      path: [v.de ? "ate" : "de"],
-      message: "informe_de_e_ate_juntos",
+      path: [motivo === "informe_de_e_ate_juntos" ? (v.de ? "ate" : "de") : "de"],
+      message: motivo,
     });
   }
 }
 
 export const funilId = z.uuid().optional();
 
-export const granularidade = z.enum(["total", "dia", "semana", "mes"]).default("total");
+export const granularidade = z.enum(["total", "semana"]).default("total");
+
+/**
+ * Limiares de "parado" aceitos por `/pendencias`. Fixos de propósito: com
+ * qualquer inteiro de 1 a 90 (0.2.0), `parados(7) − parados(8)` entregava os
+ * leads parados há exatamente 7 dias — um a um, se fossem poucos.
+ */
+export const DIAS_PARADO = [7, 14, 30, 60, 90] as const;
+
+export const diasParado = z.coerce
+  .number()
+  .int()
+  .refine((n) => (DIAS_PARADO as readonly number[]).includes(n), "dias_parado_fora_da_lista")
+  .default(7);

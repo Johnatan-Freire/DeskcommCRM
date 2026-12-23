@@ -11,7 +11,12 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { agregar } from "@/lib/analytics/banco";
-import { conferirPeriodo, funilId, periodo } from "@/lib/analytics/parametros";
+import {
+  avisosDaJanelaCanonica,
+  calcularEmPassos,
+  resolverJanela,
+} from "@/lib/analytics/janela-canonica";
+import { conferirJanela, periodo } from "@/lib/analytics/parametros";
 import { montarPerdas } from "@/lib/analytics/respostas";
 import { executarLeitura } from "@/lib/analytics/rota";
 import { CANONICAL_LOST_REASONS } from "@/lib/schemas/leads";
@@ -24,20 +29,22 @@ export async function GET(req: NextRequest): Promise<Response> {
     escopo: "analytics:funil",
     custo: 3,
     parametros: z
-      .object({ ...periodo, funil_id: funilId })
+      // 0.3.0: sem `funil_id`. Motivos por funil, contra os motivos da
+      // organização, isolavam por diferença o funil vizinho; e não há uma
+      // resposta por funil de onde recortar com a mesma supressão.
+      .object({ ...periodo })
       .strict()
-      .superRefine(conferirPeriodo),
+      .superRefine(conferirJanela),
     leDadosDoTenant: true,
     cacheSeg: 300,
     async calcular(ctx) {
-      const p = ctx.parametros;
-      const bruto = await agregar("perdas", ctx.organizationId, [
-        p.de ?? null,
-        p.ate ?? null,
-        p.funil_id ?? null,
-        [...CANONICAL_LOST_REASONS],
-      ]);
-      return montarPerdas(bruto);
+      const janela = resolverJanela(ctx.parametros, ctx.agora, undefined, "so_mes_fechado");
+      const r = await calcularEmPassos(
+        janela,
+        (ate) => agregar("perdas", ctx.organizationId, [janela.de, ate, null, [...CANONICAL_LOST_REASONS]]),
+        (bruto, protecao) => montarPerdas(bruto, protecao),
+      );
+      return { ...r, avisos: [...r.avisos, ...avisosDaJanelaCanonica(janela)] };
     },
   });
 }

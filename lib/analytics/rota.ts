@@ -162,7 +162,12 @@ export async function executarLeitura<P, R, S = R>(
       requestId,
       headers: cota.headers,
       details: {
-        problemas: lidos.error.issues.map((i) => ({ caminho: i.path.join("."), codigo: i.code })),
+        problemas: lidos.error.issues.map((i) => ({
+          caminho: i.path.join("."),
+          codigo: i.code,
+          // Regra própria (janela canônica, limiar fixo): o motivo diz qual.
+          ...(i.code === "custom" ? { motivo: i.message } : {}),
+        })),
       },
     });
   }

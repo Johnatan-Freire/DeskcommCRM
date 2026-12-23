@@ -26,7 +26,7 @@
  */
 import type { EscopoDeAnalytics } from "@/lib/auth/escopos-de-token";
 
-export const VERSAO_DAS_DEFINICOES = "2026-12-16.2";
+export const VERSAO_DAS_DEFINICOES = "2026-12-23.1";
 
 export type Regua = "coorte" | "movimento" | "fotografia";
 export type DisponibilidadeDoIndicador = "implementado" | "aguardando_validacao" | "planejado" | "inexistente";
@@ -56,10 +56,10 @@ const GRUPOS = "conversas de grupo (conversations.is_group = true)";
 const HISTORICO = "mensagens importadas do histórico (messages.origem = 'historico')";
 
 const LIMITACAO_FUSO =
-  "Dias, semanas e meses são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); fuso inválido gravado na organização usa o padrão e a resposta avisa (fuso_invalido_usado_padrao). Semana começa na segunda-feira; período que ultrapassa a janela sai com parcial = true.";
+  "Janela canônica (0.3.0): um mês do calendário por consulta (de = dia 1, ate = dia 1 do mês seguinte; sem os dois, o mês corrente). O mês é cortado em blocos fixos (1–7, 8–14, 15–21, 22–fim) e o mês corrente sai só até o fim do último bloco fechado (aviso mes_em_curso_ate_o_ultimo_bloco_fechado); um bloco fecha quando o dia seguinte começou em todo fuso (até 9 h depois da meia-noite de Brasília). Os dias são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); fuso inválido usa o padrão e a resposta avisa (fuso_invalido_usado_padrao).";
 
 const LIMITACAO_K =
-  "Contagens de 1 a 4 são suprimidas (k = 5), e células vizinhas também, quando o total permitiria deduzi-las por subtração (supressão complementar). Taxa some junto com qualquer célula que a compõe. Não é anonimização absoluta: consultas com períodos sobrepostos podem isolar células pequenas por diferença.";
+  "Contagens de 1 a 4 são suprimidas (k = 5), e células vizinhas também, quando o total permitiria deduzi-las por subtração (supressão complementar). Taxa some junto com qualquer célula que a compõe. Entre consultas (0.3.0): só existem janelas canônicas, e cada recorte do mês (até o dia 8, 15, 22 e o mês inteiro) é calculado levando em conta o que os recortes anteriores publicaram — a célula cuja diferença para um recorte anterior revelaria 1 a 4 é escondida. Não é anonimização absoluta: a coorte muda com o tempo (um lead fechado depois), e duas leituras do mesmo mês em dias diferentes podem diferir por um encerramento.";
 
 const LIMITACAO_COORTE =
   "Coorte não fica imutável quando o período termina: os leads continuam ganhando, perdendo e sendo reabertos, e o número muda. A resposta traz abertos e o aviso coorte_imatura quando mais de 20% ainda estão abertos.";
@@ -304,7 +304,7 @@ export const DEFINICOES: readonly Definicao[] = [
     indicador: "leads_sem_acompanhamento",
     titulo: "Leads parados por etapa",
     definicao:
-      "No instante da consulta: leads abertos por etapa; desses, os sem mudar de etapa há mais de dias_parado dias (padrão 7, de 1 a 90) e os acima do prazo esperado da etapa (crm_stages.expected_duration_hours).",
+      "No instante da consulta: leads abertos por etapa; desses, os sem mudar de etapa há mais de dias_parado dias (padrão 7; aceitos 7, 14, 30, 60 e 90 — limiares fixos para que a diferença entre dois limiares vizinhos não isole poucos leads) e os acima do prazo esperado da etapa (crm_stages.expected_duration_hours).",
     fonte: ["crm_leads.stage_changed_at (ou created_at)", "crm_stages.expected_duration_hours"],
     regua: ["fotografia"],
     denominador: "leads abertos na etapa",

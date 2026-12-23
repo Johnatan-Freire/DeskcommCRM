@@ -1,3 +1,5 @@
+import { auditar, type PassoAuditavel } from "./auditor";
+
 /**
  * Uma medida da API Analytics é um NÚMERO ou uma AUSÊNCIA EXPLICADA.
  *
@@ -118,37 +120,72 @@ export function percentilProtegido(
  *     funis de /funil). Declarar é conservador: protege contra a subtração entre
  *     respostas diferentes.
  *
- * O que NÃO garante: anonimização absoluta. Várias consultas com períodos e
- * filtros que se sobrepõem podem, por diferença, isolar células pequenas que
- * cada resposta sozinha esconde. A API reduz essa superfície (dias inteiros,
- * filtros fechados, um agrupamento por vez, cota e auditoria de toda leitura),
- * mas não a elimina — e o contrato diz isso.
+ *  4. EXATA (0.3.0): a decisão é do auditor (`lib/analytics/auditor.ts`), que
+ *     vê o que as regras 1 e 2 não veem — duas restrições combinadas, e os
+ *     passos anteriores do mesmo mês. Nenhuma célula de 1 a k−1 fica deduzível
+ *     por qualquer combinação de somas e subtrações do que sai à mostra. A
+ *     regra 2 continua sendo o caso mais comum do que ele faz.
+ *  5. Falha fechada: se não houver mais o que esconder e ainda houver
+ *     vazamento, a resposta inteira sai `suprimido`.
+ *
+ * O que NÃO garante: anonimização absoluta. Dentro da 0.3.0 as janelas são
+ * canônicas (um mês do calendário, cortado em blocos fechados — ver
+ * `lib/analytics/janela-canonica.ts`) e as publicações anteriores da mesma
+ * janela entram como restrição; o que sobra está escrito em `/definicoes`
+ * (o número de uma coorte muda com o tempo, e duas leituras em dias diferentes
+ * do mesmo mês podem diferir por um encerramento).
  */
 export interface Restricao {
   total: string;
   partes: readonly string[];
 }
 
+export interface OpcoesDaPlanilha {
+  /**
+   * Decisão já tomada pelo auditor para esta resposta (chaves escondidas), quando
+   * ela é o último passo de uma sequência (`calcularEmPassos`). Ausente, a
+   * planilha audita a si mesma, sozinha.
+   */
+  decisao?: { escondidas: ReadonlySet<string>; inviavel: boolean };
+  /** Recebe a estrutura (valores, restrições) para a auditoria da sequência. */
+  capturar?: (estrutura: PassoAuditavel) => void;
+}
+
 export class Planilha {
   private readonly valores = new Map<string, number>();
+  private readonly chaves = new Map<string, string>();
+  private readonly implicitas = new Set<string>();
   private readonly restricoes: Restricao[] = [];
-  private suprimidas: Set<string> | null = null;
+  private escondidas: Set<string> | null = null;
+  private inviavel = false;
+  private readonly k: number;
+  private readonly opcoes: OpcoesDaPlanilha;
 
-  constructor(private readonly k: number = K_MINIMO) {}
+  constructor(k: number = K_MINIMO, opcoes: OpcoesDaPlanilha = {}) {
+    this.k = k;
+    this.opcoes = opcoes;
+  }
 
-  celula(id: string, n: number): this {
+  /** `chave` = nome ESTÁVEL entre respostas (padrão: o próprio id). */
+  celula(id: string, n: number, chave: string = id): this {
     if (!Number.isInteger(n) || n < 0) throw new RangeError(`contagem inválida em ${id}: ${n}`);
     if (this.valores.has(id)) throw new Error(`célula repetida: ${id}`);
+    for (const [outro, c] of this.chaves) if (c === chave) throw new Error(`chave repetida: ${chave} (${outro}, ${id})`);
     this.valores.set(id, n);
-    this.suprimidas = null;
+    this.chaves.set(id, chave);
+    this.escondidas = null;
     return this;
   }
 
   /** Declara `total = soma(partes)`. Total ausente da planilha é um total publicado alhures. */
   restricao(total: string, partes: readonly string[]): this {
-    if (!this.valores.has(total)) this.valores.set(total, partes.reduce((s, p) => s + this.n(p), 0));
+    if (!this.valores.has(total)) {
+      this.valores.set(total, partes.reduce((s, p) => s + this.n(p), 0));
+      this.chaves.set(total, total);
+      this.implicitas.add(total);
+    }
     this.restricoes.push({ total, partes });
-    this.suprimidas = null;
+    this.escondidas = null;
     return this;
   }
 
@@ -158,33 +195,31 @@ export class Planilha {
     return v;
   }
 
-  private calcular(): Set<string> {
-    const k = kEfetivo(this.k);
-    const s = new Set<string>();
-    for (const [id, n] of this.valores) if (n > 0 && n < k) s.add(id);
-    let mudou = true;
-    while (mudou) {
-      mudou = false;
-      for (const r of this.restricoes) {
-        const membros = [r.total, ...r.partes];
-        const escondidas = membros.filter((m) => s.has(m));
-        if (escondidas.length !== 1) continue;
-        const candidatas = r.partes
-          .filter((p) => !s.has(p) && this.n(p) > 0)
-          .sort((a, b) => this.n(a) - this.n(b) || a.localeCompare(b));
-        const alvo = candidatas[0] ?? (s.has(r.total) ? undefined : r.total);
-        if (alvo !== undefined) {
-          s.add(alvo);
-          mudou = true;
-        }
-      }
-    }
-    return s;
+  /** A planilha como o auditor a vê: tudo por CHAVE. */
+  estrutura(): PassoAuditavel {
+    const ch = (id: string) => this.chaves.get(id)!;
+    return {
+      valores: new Map([...this.valores].map(([id, n]) => [ch(id), n])),
+      restricoes: this.restricoes.map((r) => ({ total: ch(r.total), partes: r.partes.map(ch) })),
+      implicitas: new Set([...this.implicitas].map(ch)),
+    };
+  }
+
+  private estado(): Set<string> {
+    if (this.escondidas) return this.escondidas;
+    const d = this.opcoes.decisao ?? (() => {
+      const r = auditar([this.estrutura()], { k: kEfetivo(this.k) });
+      return { escondidas: r.escondidas[0]!, inviavel: r.inviavel };
+    })();
+    this.inviavel = d.inviavel;
+    this.escondidas = new Set([...this.chaves].filter(([, c]) => d.escondidas.has(c)).map(([id]) => id));
+    return this.escondidas;
   }
 
   suprimida(id: string): boolean {
-    this.suprimidas ??= this.calcular();
-    return this.suprimidas.has(id);
+    if (!this.valores.has(id)) throw new Error(`célula desconhecida: ${id}`);
+    const s = this.estado();
+    return this.inviavel || s.has(id);
   }
 
   valor(id: string): Contagem {
@@ -209,5 +244,10 @@ export class Planilha {
   /** Valor monetário que acompanha uma contagem: some junto com ela. */
   acompanha(id: string, valor: number): number | Ausencia {
     return this.suprimida(id) ? ausente("suprimido", "protecao_de_amostra") : valor;
+  }
+
+  /** Entrega a estrutura a quem pediu (`opcoes.capturar`). Chamada pelo montador ao fim. */
+  publicar(): void {
+    this.opcoes.capturar?.(this.estrutura());
   }
 }

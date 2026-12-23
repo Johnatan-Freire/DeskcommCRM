@@ -20,6 +20,7 @@ import {
   type Ausencia,
   type Contagem,
   K_MINIMO,
+  type OpcoesDaPlanilha,
   percentilProtegido,
   Planilha,
   type Taxa,
@@ -111,7 +112,7 @@ export interface RespostaDeLeads {
   regua: Regua;
   total: LinhaDeLeads & { ainda_abertos: Taxa };
   contatos_novos: Contagem | Ausencia;
-  serie: Array<LinhaDeLeads & { periodo: string; parcial: boolean }> | null;
+  serie: Array<LinhaDeLeads & { periodo: string; fim?: string; parcial: boolean }> | null;
   agrupamento:
     | null
     | Ausencia
@@ -145,12 +146,12 @@ function fimDoPeriodo(inicio: string, granularidade: string): string {
 
 export function montarLeads(
   bruto: Bruto,
-  opcoes: { granularidade: string; agruparPor?: AgruparLeadsPor },
+  opcoes: { granularidade: string; agruparPor?: AgruparLeadsPor; protecao?: OpcoesDaPlanilha },
 ): RespostaDeLeads {
-  const p = new Planilha();
+  const p = new Planilha(K_MINIMO, opcoes.protecao);
   const total = (bruto.total ?? {}) as Bruto;
-  p.celula("t.leads", inteiro(total.leads));
-  for (const s of STATUS) p.celula(`t.${s}`, inteiro(total[s]));
+  p.celula("t.leads", inteiro(total.leads), "total.leads");
+  for (const s of STATUS) p.celula(`t.${s}`, inteiro(total[s]), `total.${s}`);
   p.restricao(
     "t.leads",
     STATUS.map((s) => `t.${s}`),
@@ -161,8 +162,9 @@ export function montarLeads(
 
   const serie = bruto.serie === null || bruto.serie === undefined ? null : lista(bruto.serie);
   serie?.forEach((linha, i) => {
-    p.celula(`s${i}.leads`, inteiro(linha.leads));
-    for (const s of STATUS) p.celula(`s${i}.${s}`, inteiro(linha[s]));
+    const b = `bloco:${String(linha.periodo)}`;
+    p.celula(`s${i}.leads`, inteiro(linha.leads), `${b}.leads`);
+    for (const s of STATUS) p.celula(`s${i}.${s}`, inteiro(linha[s]), `${b}.${s}`);
     p.restricao(
       `s${i}.leads`,
       STATUS.map((s) => `s${i}.${s}`),
@@ -179,8 +181,9 @@ export function montarLeads(
   const liberado = agrupamentoLiberado(opcoes.agruparPor);
   const grupos = opcoes.agruparPor && liberado ? lista(bruto.grupos) : null;
   grupos?.forEach((linha, i) => {
-    p.celula(`g${i}.leads`, inteiro(linha.leads));
-    for (const s of STATUS) p.celula(`g${i}.${s}`, inteiro(linha[s]));
+    const g = `${opcoes.agruparPor}:${String(linha.chave)}`;
+    p.celula(`g${i}.leads`, inteiro(linha.leads), `${g}.leads`);
+    for (const s of STATUS) p.celula(`g${i}.${s}`, inteiro(linha[s]), `${g}.${s}`);
     p.restricao(
       `g${i}.leads`,
       STATUS.map((s) => `g${i}.${s}`),
@@ -219,6 +222,7 @@ export function montarLeads(
     };
   }
 
+  p.publicar();
   return {
     regua: regua("coorte", bruto, [
       "leads_por_periodo",
@@ -232,9 +236,11 @@ export function montarLeads(
     serie: serie
       ? serie.map((s, i) => {
           const inicio = String(s.periodo);
+          const fim = s.fim === undefined || s.fim === null ? null : String(s.fim);
           return {
             periodo: inicio,
-            parcial: inicio < de || fimDoPeriodo(inicio, opcoes.granularidade) > ate,
+            ...(fim ? { fim } : {}),
+            parcial: inicio < de || (fim ?? fimDoPeriodo(inicio, opcoes.granularidade)) > ate,
             ...linha(`s${i}`),
           };
         })
@@ -309,29 +315,31 @@ export interface RespostaDeFunil {
   avisos: string[];
 }
 
-export function montarFunil(bruto: Bruto): RespostaDeFunil {
-  const p = new Planilha();
+export function montarFunil(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDeFunil {
+  const p = new Planilha(K_MINIMO, protecao);
   const passagem = lista(bruto.passagem);
   passagem.forEach((f, i) =>
     lista(f.etapas).forEach((e, j) => {
       const id = `p${i}.${j}`;
-      p.celula(`${id}.entraram`, inteiro(e.entraram));
-      p.celula(`${id}.passaram`, inteiro(e.passaram));
-      p.celula(`${id}.desvios`, inteiro(e.desvios));
-      p.celula(`${id}.sem_entrada`, inteiro(e.saidas_sem_entrada_na_janela));
+      const c = `passagem:${String(f.funil_id)}:${String(e.etapa_id)}`;
+      p.celula(`${id}.entraram`, inteiro(e.entraram), `${c}.entraram`);
+      p.celula(`${id}.passaram`, inteiro(e.passaram), `${c}.passaram`);
+      p.celula(`${id}.desvios`, inteiro(e.desvios), `${c}.desvios`);
+      p.celula(`${id}.sem_entrada`, inteiro(e.saidas_sem_entrada_na_janela), `${c}.sem_entrada`);
     }),
   );
 
   const coorte = lista(bruto.coorte);
   coorte.forEach((f, i) => {
-    p.celula(`c${i}.leads`, inteiro(f.leads));
-    for (const s of STATUS) p.celula(`c${i}.${s}`, inteiro(f[s]));
+    const c = `coorte:${String(f.funil_id)}`;
+    p.celula(`c${i}.leads`, inteiro(f.leads), `${c}.leads`);
+    for (const s of STATUS) p.celula(`c${i}.${s}`, inteiro(f[s]), `${c}.${s}`);
     p.restricao(
       `c${i}.leads`,
       STATUS.map((s) => `c${i}.${s}`),
     );
     if (f.qualificados !== null && f.qualificados !== undefined)
-      p.celula(`c${i}.qualificados`, inteiro(f.qualificados));
+      p.celula(`c${i}.qualificados`, inteiro(f.qualificados), `${c}.qualificados`);
   });
   // O total de leads da coorte é publicado por /leads: protege a subtração entre respostas.
   for (const c of ["leads", ...STATUS])
@@ -342,8 +350,9 @@ export function montarFunil(bruto: Bruto): RespostaDeFunil {
 
   const movimento = lista(bruto.movimento);
   movimento.forEach((f, i) => {
-    p.celula(`m${i}.ganhos`, inteiro(f.ganhos));
-    p.celula(`m${i}.perdidos`, inteiro(f.perdidos));
+    const c = `fechamentos:${String(f.funil_id)}`;
+    p.celula(`m${i}.ganhos`, inteiro(f.ganhos), `${c}.ganhos`);
+    p.celula(`m${i}.perdidos`, inteiro(f.perdidos), `${c}.perdidos`);
   });
   for (const c of ["ganhos", "perdidos"])
     p.restricao(
@@ -352,7 +361,9 @@ export function montarFunil(bruto: Bruto): RespostaDeFunil {
     );
 
   const tempos = lista(bruto.tempo_na_etapa);
-  tempos.forEach((t, i) => p.celula(`t${i}.n`, inteiro(t.n)));
+  tempos.forEach((t, i) =>
+    p.celula(`t${i}.n`, inteiro(t.n), `tempo:${String(t.funil_id)}:${String(t.etapa_id)}.n`),
+  );
 
   let algumSemConfiguracao = false;
   const resposta: RespostaDeFunil = {
@@ -444,6 +455,7 @@ export function montarFunil(bruto: Bruto): RespostaDeFunil {
     },
     avisos: [],
   };
+  p.publicar();
   const abertos = coorte.reduce((s, f) => s + inteiro(f.abertos), 0);
   const leads = coorte.reduce((s, f) => s + inteiro(f.leads), 0);
   resposta.avisos = [
@@ -472,7 +484,7 @@ export interface RespostaDePerdas {
   avisos: string[];
 }
 
-export function montarPerdas(bruto: Bruto): RespostaDePerdas {
+export function montarPerdas(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDePerdas {
   const funis = new Map<string, unknown>();
   for (const f of lista(bruto.funis))
     funis.set(String(f.funil_id), { lost_reasons: f.lost_reasons });
@@ -508,7 +520,7 @@ export function montarPerdas(bruto: Bruto): RespostaDePerdas {
     );
   };
 
-  const p = new Planilha();
+  const p = new Planilha(K_MINIMO, protecao);
   const total = linhas.reduce((s, l) => s + l.n, 0);
   p.celula("total", total);
 
@@ -546,6 +558,7 @@ export function montarPerdas(bruto: Bruto): RespostaDePerdas {
   );
   // O total de perdidos no período também sai de /funil (fechamentos_no_periodo).
 
+  p.publicar();
   const nomeDaEtapa = new Map<string, string | null>();
   for (const l of linhas) if (l.etapaId) nomeDaEtapa.set(l.etapaId, l.etapa);
 
@@ -598,21 +611,22 @@ export interface RespostaDeTempos {
   avisos: string[];
 }
 
-export function montarTempos(bruto: Bruto): RespostaDeTempos {
-  const p = new Planilha();
+export function montarTempos(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDeTempos {
+  const p = new Planilha(K_MINIMO, protecao);
   const total = inteiro(bruto.conversas);
   p.celula("total", total);
   const resp = lista(bruto.por_respondente);
-  resp.forEach((r, i) => p.celula(`r${i}`, inteiro(r.n)));
+  resp.forEach((r, i) => p.celula(`r${i}`, inteiro(r.n), `respondente:${String(r.respondente)}`));
   p.restricao(
     "total",
     resp.map((_, i) => `r${i}`),
   );
   const horas = lista(bruto.por_hora);
   horas.forEach((h, i) => {
-    p.celula(`h${i}`, inteiro(h.conversas));
-    p.celula(`h${i}.resp`, inteiro(h.respondidas));
-    p.celula(`h${i}.sem`, inteiro(h.conversas) - inteiro(h.respondidas));
+    const c = `hora:${inteiro(h.hora)}`;
+    p.celula(`h${i}`, inteiro(h.conversas), c);
+    p.celula(`h${i}.resp`, inteiro(h.respondidas), `${c}.resp`);
+    p.celula(`h${i}.sem`, inteiro(h.conversas) - inteiro(h.respondidas), `${c}.sem`);
     p.restricao(`h${i}`, [`h${i}.resp`, `h${i}.sem`]);
   });
   p.restricao(
@@ -620,6 +634,7 @@ export function montarTempos(bruto: Bruto): RespostaDeTempos {
     horas.map((_, i) => `h${i}`),
   );
 
+  p.publicar();
   return {
     regua: regua("coorte", bruto, ["tempo_de_primeira_resposta"]),
     conversas: p.valor("total"),
@@ -681,27 +696,30 @@ export interface RespostaDeFollowup {
   avisos: string[];
 }
 
-export function montarFollowup(bruto: Bruto): RespostaDeFollowup {
-  const p = new Planilha();
+export function montarFollowup(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDeFollowup {
+  const p = new Planilha(K_MINIMO, protecao);
   const fluxos = lista(bruto.fluxos);
   fluxos.forEach((f, i) => {
-    p.celula(`f${i}`, inteiro(f.inscricoes));
-    for (const s of SITUACOES) p.celula(`f${i}.${s}`, inteiro(f[s]));
+    const c = `fluxo:${String(f.fluxo_id)}`;
+    p.celula(`f${i}`, inteiro(f.inscricoes), c);
+    for (const s of SITUACOES) p.celula(`f${i}.${s}`, inteiro(f[s]), `${c}.${s}`);
     p.restricao(
       `f${i}`,
       SITUACOES.map((s) => `f${i}.${s}`),
     );
     const d = (f.desfechos ?? {}) as Bruto;
-    for (const x of DESFECHOS) p.celula(`f${i}.d.${x}`, inteiro(d[x]));
+    for (const x of DESFECHOS) p.celula(`f${i}.d.${x}`, inteiro(d[x]), `${c}.d.${x}`);
     p.celula(
       `f${i}.com_desfecho`,
       DESFECHOS.reduce((s, x) => s + inteiro(d[x]), 0),
+      `${c}.com_desfecho`,
     );
     p.restricao(
       `f${i}.com_desfecho`,
       DESFECHOS.map((x) => `f${i}.d.${x}`),
     );
   });
+  p.publicar();
   return {
     regua: regua("coorte", bruto, ["followup_por_desfecho"]),
     fluxos: fluxos.map((f, i) => ({
@@ -821,8 +839,8 @@ export interface RespostaDeMatriculas {
   avisos: string[];
 }
 
-export function montarMatriculas(bruto: Bruto): RespostaDeMatriculas {
-  const p = new Planilha();
+export function montarMatriculas(bruto: Bruto, protecao?: OpcoesDaPlanilha): RespostaDeMatriculas {
+  const p = new Planilha(K_MINIMO, protecao);
   const t = (bruto.total ?? {}) as Bruto;
   p.celula("total", inteiro(t.pre_matriculas));
   for (const s of STATUS_DA_PRE) p.celula(`s.${s}`, inteiro(t[s]));
@@ -835,9 +853,10 @@ export function montarMatriculas(bruto: Bruto): RespostaDeMatriculas {
   p.restricao("total", ["agente", "equipe"]);
   const origens = lista(bruto.por_origem_do_lead);
   origens.forEach((o, i) => {
-    p.celula(`o${i}`, inteiro(o.pre_matriculas));
-    p.celula(`o${i}.reg`, inteiro(o.matriculas_registradas));
-    p.celula(`o${i}.resto`, inteiro(o.pre_matriculas) - inteiro(o.matriculas_registradas));
+    const c = `origem:${String(o.origem_do_lead)}`;
+    p.celula(`o${i}`, inteiro(o.pre_matriculas), c);
+    p.celula(`o${i}.reg`, inteiro(o.matriculas_registradas), `${c}.reg`);
+    p.celula(`o${i}.resto`, inteiro(o.pre_matriculas) - inteiro(o.matriculas_registradas), `${c}.resto`);
     p.restricao(`o${i}`, [`o${i}.reg`, `o${i}.resto`]);
   });
   p.restricao(
@@ -849,6 +868,7 @@ export function montarMatriculas(bruto: Bruto): RespostaDeMatriculas {
     origens.map((_, i) => `o${i}.reg`),
   );
 
+  p.publicar();
   return {
     regua: regua("coorte", bruto, ["matriculas_registradas", "matriculas_pagas"]),
     pre_matriculas: p.valor("total"),
@@ -889,6 +909,18 @@ export interface DadosDeSaude {
   atribuicao_por_anuncio: { liberada_para_uso: boolean; motivo: string | null };
 }
 
+/**
+ * A cobertura da saúde é uma janela MÓVEL de 90 dias: lida em dois dias
+ * seguidos, `n` e `valor × n` exatos entregariam a diferença — os leads que
+ * entraram num dia e os que saíram da janela no outro. Saem grosseiros (0.3.0):
+ * `n` arredondado para baixo à dezena e a taxa a duas casas. É indicador de
+ * qualidade de registro, não contagem; para contagem use `/leads`.
+ */
+function grosseira(t: Taxa): Taxa {
+  if (!("n" in t) || typeof t.n !== "number") return t;
+  return { valor: Math.round(t.valor * 100) / 100, n: Math.floor(t.n / 10) * 10 };
+}
+
 export function montarSaude(bruto: Bruto): DadosDeSaude {
   const p = new Planilha()
     .celula("leads", inteiro(bruto.leads_90d))
@@ -913,9 +945,9 @@ export function montarSaude(bruto: Bruto): DadosDeSaude {
     },
     cobertura: {
       janela_dias: inteiro(bruto.janela_de_cobertura_dias),
-      leads_com_origem: p.taxa("com_origem", ["leads"]),
-      leads_meta_ads_com_ad_id: p.taxa("meta_ad", ["meta"]),
-      leads_meta_ads_com_ctwa_clid: p.taxa("meta_clid", ["meta"]),
+      leads_com_origem: grosseira(p.taxa("com_origem", ["leads"])),
+      leads_meta_ads_com_ad_id: grosseira(p.taxa("meta_ad", ["meta"])),
+      leads_meta_ads_com_ctwa_clid: grosseira(p.taxa("meta_clid", ["meta"])),
     },
     atribuicao_por_anuncio: ATRIBUICAO_POR_ANUNCIO_VALIDADA
       ? { liberada_para_uso: true, motivo: null }

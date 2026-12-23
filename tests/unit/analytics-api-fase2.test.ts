@@ -18,7 +18,7 @@
  *  - o proxy deixa passar exatamente as rotas implementadas.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   criarAdminDeTokens,
@@ -154,7 +154,22 @@ function brutoPara(nome: string, org: string, args: unknown[]): Record<string, u
   return structuredClone(lado[nome] ?? {});
 }
 
+// 0.3.0: a janela depende do relógio. Relógio fixo em 23/12/2026 (blocos de
+// dezembro até o dia 22 fechados) e o marco dos passos em dezembro: novembro,
+// o mês destes testes, fechou antes de a API ser ligada e é UM cálculo. Os
+// passos (vários cálculos por mês) têm prova própria em
+// `tests/unit/analytics-janela-canonica.test.ts`.
+const AGORA = new Date("2026-12-23T15:00:00Z");
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(AGORA);
+  vi.stubEnv("ANALYTICS_PASSOS_DESDE", "2026-12");
   vi.clearAllMocks();
   reg = { acessosInesperados: [], usosRegistrados: [] };
   const todos = [
@@ -231,9 +246,14 @@ describe.each(ROTAS)("$caminho", ({ caminho, rota, escopo, nome }) => {
       medido_em: expect.any(String),
     });
     expect(["coorte", "movimento", "fotografia"]).toContain(data.regua.tipo);
+    // Mês fechado antes do marco: um cálculo (pendências não tem janela).
     expect(deps.agregar).toHaveBeenCalledTimes(1);
     expect(deps.agregar.mock.calls[0]?.[0]).toBe(nome);
     expect(deps.agregar.mock.calls[0]?.[1]).toBe(ORG_A);
+    if (caminho !== "/pendencias") {
+      // A janela que chega ao banco é a canônica, nunca a do pedido cru.
+      expect(deps.agregar.mock.calls[0]?.[2]?.slice(0, 2)).toEqual(["2026-11-01", "2026-12-01"]);
+    }
     expect(contagensPequenas(data)).toEqual([]);
   });
 
@@ -294,6 +314,15 @@ describe("parâmetros", () => {
     "?granularidade=hora",
     "?agrupar_por=tabela_qualquer",
     "?funil_id=nao-e-uuid",
+    // 0.3.0 — janela não canônica, granularidades e filtros que saíram:
+    "?de=2026-11-02&ate=2026-12-02",
+    "?de=2026-11-01&ate=2026-11-15",
+    "?de=2026-10-01&ate=2026-12-01",
+    "?de=2026-11-01&ate=2026-12-01&granularidade=dia",
+    "?de=2026-11-01&ate=2026-12-01&granularidade=mes",
+    `?de=2026-11-01&ate=2026-12-01&funil_id=${FUNIL_A}`,
+    "?de=2026-11-01&ate=2026-12-01&agrupar_por=funil",
+    "?de=2027-01-01&ate=2027-02-01",
     "?colunas=nome",
     "?sql=select+1",
   ])("/leads%s → 400 sem calcular", async (q) => {
@@ -302,11 +331,40 @@ describe("parâmetros", () => {
     expect(deps.agregar).not.toHaveBeenCalled();
   });
 
-  it("dias_parado fora de 1..90 → 400", async () => {
-    for (const q of ["?dias_parado=0", "?dias_parado=91", "?dias_parado=abc"]) {
-      expect((await pendencias(req(`/pendencias${q}`, T.a))).status).toBe(400);
+  it("dias_parado fora dos limiares fixos → 400 (0.3.0: 8 também, para 7 − 8 não isolar ninguém)", async () => {
+    for (const q of ["?dias_parado=0", "?dias_parado=91", "?dias_parado=abc", "?dias_parado=8", "?dias_parado=13"]) {
+      const res = await pendencias(req(`/pendencias${q}`, T.a));
+      expect(res.status, q).toBe(400);
     }
     expect(deps.agregar).not.toHaveBeenCalled();
+    for (const n of [7, 14, 30, 60, 90]) {
+      expect((await pendencias(req(`/pendencias?dias_parado=${n}`, T.a))).status).toBe(200);
+    }
+  });
+
+  it("janela não canônica → 400 com o motivo escrito", async () => {
+    const res = await leads(req("/leads?de=2026-11-02&ate=2026-12-02", T.a));
+    expect(res.status).toBe(400);
+    expect(JSON.stringify((await corpo(res)).error.details)).toContain("janela_nao_canonica");
+    const futuro = await leads(req("/leads?de=2027-01-01&ate=2027-02-01", T.a));
+    expect(JSON.stringify((await corpo(futuro)).error.details)).toContain("periodo_futuro");
+  });
+
+  it("perdas sem funil_id na 0.3.0 → 400", async () => {
+    const res = await perdas(req(`/perdas?de=2026-11-01&ate=2026-12-01&funil_id=${FUNIL_A}`, T.a));
+    expect(res.status).toBe(400);
+    expect(deps.agregar).not.toHaveBeenCalled();
+  });
+
+  it("funil com funil_id = recorte da resposta sem filtro (mesma supressão)", async () => {
+    const sem = (await corpo(await funil(req("/funil?de=2026-11-01&ate=2026-12-01", T.a)))).data;
+    const com = (await corpo(await funil(req(`/funil?de=2026-11-01&ate=2026-12-01&funil_id=${FUNIL_A}`, T.a)))).data;
+    const doFunil = (x: Json) => x.coorte.funis.filter((f: Json) => f.funil_id === FUNIL_A);
+    expect(com.coorte.funis).toEqual(doFunil(sem));
+    expect(com.coorte.funis.every((f: Json) => f.funil_id === FUNIL_A)).toBe(true);
+    // A chamada com o filtro só confere a existência (404); o número vem da sem filtro.
+    const chamadas = deps.agregar.mock.calls.filter((c) => c[0] === "funil");
+    expect(chamadas.some((c) => c[2]?.[2] === null)).toBe(true);
   });
 
   it("funil de outra organização → 404 not_found, nunca dados", async () => {
@@ -318,7 +376,7 @@ describe("parâmetros", () => {
 
   it("parâmetros diferentes não dividem cache", async () => {
     await leads(req("/leads?de=2026-11-01&ate=2026-12-01", T.a));
-    await leads(req(`/leads?de=2026-11-01&ate=2026-12-01&funil_id=${FUNIL_A}`, T.a));
+    await leads(req(`/leads?de=2026-11-01&ate=2026-12-01&granularidade=semana`, T.a));
     expect(deps.agregar).toHaveBeenCalledTimes(2);
   });
 });
@@ -326,10 +384,11 @@ describe("parâmetros", () => {
 describe("revogação com cache quente", () => {
   it("a chamada seguinte é 401 e o agregador não é consultado", async () => {
     expect((await funil(req("/funil", T.a))).status).toBe(200);
+    const antes = deps.agregar.mock.calls.length;
     tokens.set(T.a, { ...tokens.get(T.a)!, revoked_at: "2026-12-16T00:00:00Z" });
     const res = await funil(req("/funil", T.a));
     expect(res.status).toBe(401);
-    expect(deps.agregar).toHaveBeenCalledTimes(1);
+    expect(deps.agregar).toHaveBeenCalledTimes(antes);
   });
 });
 
