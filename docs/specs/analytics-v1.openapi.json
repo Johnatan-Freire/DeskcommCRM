@@ -123,16 +123,18 @@
                       "cobertura": {
                         "janela_dias": 90,
                         "leads_com_origem": {
-                          "valor": 0.5769,
-                          "n": 26
+                          "valor": 0.58,
+                          "n": 20
                         },
                         "leads_meta_ads_com_ad_id": {
-                          "valor": 1,
-                          "n": 8
+                          "valor": null,
+                          "disponibilidade": "suprimido",
+                          "motivo": "protecao_de_amostra"
                         },
                         "leads_meta_ads_com_ctwa_clid": {
-                          "valor": 0.75,
-                          "n": 8
+                          "valor": null,
+                          "disponibilidade": "suprimido",
+                          "motivo": "protecao_de_amostra"
                         }
                       },
                       "atribuicao_por_anuncio": {
