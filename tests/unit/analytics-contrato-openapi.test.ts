@@ -11,7 +11,10 @@
  *  - todo `$ref` resolve; todo `operationId` é único; toda operação declara
  *    401, 403, 429 e 503;
  *  - os códigos de erro do contrato existem em `ApiErrorCodes`;
- *  - o vocabulário de ausência e os escopos são os mesmos do código.
+ *  - o vocabulário de ausência e os escopos são os mesmos do código;
+ *  - (0.3.0) os parâmetros de cada operação são EXATAMENTE os que o objeto Zod
+ *    da rota aceita, e as listas fechadas (granularidade, agrupar_por,
+ *    dias_parado) e os motivos de 400 da janela canônica são os do código.
  *
  * O contrato é JSON, não YAML: o projeto não tem parser YAML como dependência
  * direta (ver `tests/unit/workflows-tem-permissions.test.ts`), e OpenAPI 3.1
@@ -25,7 +28,9 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { motivoDeJanelaInvalida, resolverJanela } from "@/lib/analytics/janela-canonica";
 import { MOTIVOS_DA_AUSENCIA } from "@/lib/analytics/medida";
+import { DIAS_PARADO, granularidade } from "@/lib/analytics/parametros";
 import { ENDPOINTS_IMPLEMENTADOS, VERSAO_DA_API_ANALYTICS } from "@/lib/analytics/versao";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { ESCOPOS_DE_ANALYTICS } from "@/lib/auth/escopos-de-token";
@@ -131,5 +136,63 @@ describe("contrato OpenAPI da API Analytics", () => {
     expect(exemplo.data.agrupamento).toMatchObject({ disponibilidade: "indisponivel", motivo: "aguardando_validacao_r1" });
     const mat = doc.paths["/matriculas"].get.responses["200"].content["application/json"].examples.sucesso.value;
     expect(mat.data.matriculas_pagas).toMatchObject({ disponibilidade: "inexistente" });
+  });
+
+  it("parâmetros de cada operação = chaves do objeto Zod da rota", () => {
+    for (const [c, p] of Object.entries(doc.paths)) {
+      const declarados = (((p as Doc).get.parameters ?? []) as Doc[])
+        .map((x) => (x.$ref ? (resolver(x.$ref) as Doc).name : x.name) as string)
+        .sort();
+      const fonte = readFileSync(`app/api/v1/analytics${c}/route.ts`, "utf8")
+        .replace(/\/\/.*$/gm, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+      const corpo = /parametros:\s*z\s*\.object\(\{([\s\S]*?)\}\)/.exec(fonte);
+      expect(corpo, `objeto de parâmetros não achado em ${c}`).not.toBeNull();
+      const aceitos = corpo![1]!
+        .replace(/z\.enum\(\[[^\]]*\]\)[^,]*/g, "")
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .flatMap((t) => (t === "...periodo" ? ["de", "ate"] : [t.split(":")[0]!.trim()]))
+        .sort();
+      expect(declarados, c).toEqual(aceitos);
+    }
+  });
+
+  it("listas fechadas iguais às do código", () => {
+    const P = doc.components.parameters as Doc;
+    expect(P.Granularidade.schema.enum).toEqual([...granularidade.unwrap().options]);
+    expect(P.Granularidade.schema.default).toBe(granularidade.parse(undefined));
+    expect(P.DiasParado.schema.enum).toEqual([...DIAS_PARADO]);
+    const leads = readFileSync("app/api/v1/analytics/leads/route.ts", "utf8");
+    const agrupar = /agrupar_por:\s*z\.enum\(\[([^\]]*)\]\)/.exec(leads);
+    expect(agrupar).not.toBeNull();
+    expect(P.AgruparPor.schema.enum).toEqual(agrupar![1]!.split(",").map((x) => x.trim().replace(/"/g, "")));
+  });
+
+  it("motivos de 400 da janela canônica: o contrato lista exatamente os que o código produz", () => {
+    const produzidos = new Set<string>(["dias_parado_fora_da_lista"]);
+    for (const [de, ate] of [
+      ["2026-11-01", undefined],
+      ["2026-11-xx", "2026-12-01"],
+      ["2026-11-02", "2026-12-01"],
+      ["2026-10-01", "2026-12-01"],
+    ] as const) {
+      const m = motivoDeJanelaInvalida(de, ate);
+      if (m) produzidos.add(m);
+    }
+    const tentar = (pedido: { de?: string; ate?: string }, agora: string, modo: "mes_em_curso_em_blocos" | "so_mes_fechado") => {
+      try {
+        resolverJanela(pedido, new Date(agora), null, modo);
+      } catch (e) {
+        const d = (e as { detalhe?: string }).detalhe;
+        if (d) produzidos.add(d);
+      }
+    };
+    tentar({ de: "2027-01-01", ate: "2027-02-01" }, "2026-12-23T15:00:00Z", "mes_em_curso_em_blocos");
+    tentar({ de: "2026-12-01", ate: "2027-01-01" }, "2026-12-23T15:00:00Z", "so_mes_fechado");
+    tentar({ de: "2026-12-01", ate: "2027-01-01" }, "2026-12-01T13:00:00Z", "mes_em_curso_em_blocos");
+    const doContrato = doc.components.schemas.MotivoDeParametroInvalido.enum as string[];
+    expect([...doContrato].sort()).toEqual([...produzidos].sort());
   });
 });

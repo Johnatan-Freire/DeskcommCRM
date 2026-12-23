@@ -30,7 +30,7 @@ const dia = z
       s >= "2000-01-01" &&
       s <= "2100-01-01"
     );
-  }, "data inexistente");
+  }, "data_invalida");
 
 export const periodo = {
   de: dia.optional(),

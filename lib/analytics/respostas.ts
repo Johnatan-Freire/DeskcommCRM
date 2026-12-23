@@ -937,6 +937,9 @@ export interface DadosDeSaude {
  */
 function grosseira(t: Taxa): Taxa {
   if (!("n" in t) || typeof t.n !== "number") return t;
+  // Arredondar 5–9 para baixo daria n = 0 (fora do contrato, n ≥ 5, e falso):
+  // abaixo de uma dezena a cobertura não sai.
+  if (t.n < 10) return ausente("suprimido", "protecao_de_amostra");
   return { valor: Math.round(t.valor * 100) / 100, n: Math.floor(t.n / 10) * 10 };
 }
 

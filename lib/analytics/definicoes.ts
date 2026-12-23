@@ -26,7 +26,9 @@
  */
 import type { EscopoDeAnalytics } from "@/lib/auth/escopos-de-token";
 
-export const VERSAO_DAS_DEFINICOES = "2026-12-23.1";
+import { FRONTEIRAS_DOS_BLOCOS } from "./janela-canonica";
+
+export const VERSAO_DAS_DEFINICOES = "2026-12-23.2";
 
 export type Regua = "coorte" | "movimento" | "fotografia";
 export type DisponibilidadeDoIndicador = "implementado" | "aguardando_validacao" | "planejado" | "inexistente";
@@ -55,11 +57,28 @@ export interface Definicao {
 const GRUPOS = "conversas de grupo (conversations.is_group = true)";
 const HISTORICO = "mensagens importadas do histórico (messages.origem = 'historico')";
 
-const LIMITACAO_FUSO =
-  "Janela canônica (0.3.0): um mês do calendário por consulta (de = dia 1, ate = dia 1 do mês seguinte; sem os dois, o mês corrente). O mês é cortado em blocos fixos (1–7, 8–14, 15–21, 22–fim) e o mês corrente sai só até o fim do último bloco fechado (aviso mes_em_curso_ate_o_ultimo_bloco_fechado); um bloco fecha quando o dia seguinte começou em todo fuso (até 9 h depois da meia-noite de Brasília). Os dias são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); fuso inválido usa o padrão e a resposta avisa (fuso_invalido_usado_padrao).";
+/**
+ * O corte do mês sai de `FRONTEIRAS_DOS_BLOCOS` (`lib/analytics/janela-canonica.ts`),
+ * nunca escrito à mão aqui: o corte já mudou uma vez (semanas → quinzenas) e
+ * texto com os dias copiados envelhece em silêncio. Mudou o corte? Suba
+ * `VERSAO_DAS_DEFINICOES` — o texto desta régua muda junto.
+ */
+function emLista(itens: readonly string[]): string {
+  return itens.length < 2 ? (itens[0] ?? "") : `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
+}
 
-const LIMITACAO_K =
-  "Contagens de 1 a 4 são suprimidas (k = 5), e células vizinhas também, quando o total permitiria deduzi-las por subtração (supressão complementar). Taxa some junto com qualquer célula que a compõe. Entre consultas (0.3.0): só existem janelas canônicas, e cada recorte do mês (até o dia 8, 15, 22 e o mês inteiro) é calculado levando em conta o que os recortes anteriores publicaram — a célula cuja diferença para um recorte anterior revelaria 1 a 4 é escondida. Não é anonimização absoluta: a coorte muda com o tempo (um lead fechado depois), e duas leituras do mesmo mês em dias diferentes podem diferir por um encerramento.";
+function blocosDoMesPorExtenso(): string {
+  const inicios = [1, ...FRONTEIRAS_DOS_BLOCOS];
+  return emLista(inicios.map((d, i) => (i === inicios.length - 1 ? `${d}–fim` : `${d}–${inicios[i + 1]! - 1}`)));
+}
+
+function passosDoMesPorExtenso(): string {
+  return emLista([...FRONTEIRAS_DOS_BLOCOS.map((d) => `até o dia ${d - 1}`), "o mês inteiro"]);
+}
+
+const LIMITACAO_FUSO = `Janela canônica (0.3.0): um mês do calendário por consulta (de = dia 1, ate = dia 1 do mês seguinte, informados juntos; sem os dois, o mês mais recente que o endpoint aceita). O mês é cortado em blocos fixos (${blocosDoMesPorExtenso()}); um bloco fecha quando o dia seguinte já começou em todo fuso (UTC−12; em Brasília, até 9 h depois da meia-noite). Só /leads e /matriculas respondem o mês em curso, e só até o fim do último bloco fechado (aviso mes_em_curso_ate_o_ultimo_bloco_fechado); /funil, /perdas, /atendimento/tempos e /followup respondem só mês já encerrado (o mês em curso é 400 mes_em_curso_so_em_leads_e_matriculas). Os dias são contados no fuso da organização (organizations.timezone, padrão America/Sao_Paulo); fuso inválido usa o padrão e a resposta avisa (fuso_invalido_usado_padrao).`;
+
+const LIMITACAO_K = `Contagens de 1 a 4 são suprimidas (k = 5). A decisão é de um auditor exato (lib/analytics/auditor.ts): nenhuma célula de 1 a 4 fica deduzível por qualquer combinação de somas e subtrações dos números à mostra na resposta — a supressão complementar das vizinhas é o caso mais comum disso. Taxa some junto com qualquer célula que a compõe. Entre consultas (0.3.0): só existem janelas canônicas; em /leads e /matriculas, que respondem o mês em curso, cada recorte publicado do mês (${passosDoMesPorExtenso()}) é decidido levando em conta o que os recortes anteriores do mesmo mês publicaram. Lista que chega ao teto do banco (constantes CORTE_* de lib/analytics/respostas.ts: funis da coorte e dos fechamentos em /funil, origens em /matriculas, linhas em /perdas) tem as partes suprimidas e o total à mostra, porque o total menos as partes revelaria o resto cortado; em /perdas, tudo sai suprimido. Em /leads por origem, se o grupo __outros__ aparecer em qualquer recorte do mês, nenhuma origem sai daquele recorte em diante. Falha fechada: se esconder mais não bastar, a resposta inteira sai suprimida. Suprimido não é zero. Não é anonimização absoluta: a coorte muda com o tempo (um lead fechado depois), e duas leituras do mesmo mês em dias diferentes podem diferir por um encerramento.`;
 
 const LIMITACAO_COORTE =
   "Coorte não fica imutável quando o período termina: os leads continuam ganhando, perdendo e sendo reabertos, e o número muda. A resposta traz abertos e o aviso coorte_imatura quando mais de 20% ainda estão abertos.";
@@ -75,7 +94,7 @@ export const DEFINICOES: readonly Definicao[] = [
     indicador: "leads_por_periodo",
     titulo: "Leads por período",
     definicao:
-      "Negócios (crm_leads) criados na janela [de, ate), com o status ATUAL de cada um (ganho, perdido, aberto). contatos_novos conta contatos criados na janela, sem os fundidos (só sem filtro de funil).",
+      "Negócios (crm_leads) criados na janela [de, ate), com o status ATUAL de cada um (ganho, perdido, aberto). contatos_novos conta contatos criados na janela, sem os fundidos.",
     fonte: ["crm_leads.created_at", "crm_leads.status", "contacts.created_at"],
     regua: ["coorte"],
     denominador: null,

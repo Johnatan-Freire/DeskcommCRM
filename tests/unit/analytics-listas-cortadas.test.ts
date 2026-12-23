@@ -10,6 +10,7 @@ import {
   CORTE_DE_ORIGENS_DE_MATRICULA,
   montarFunil,
   montarMatriculas,
+  montarSaude,
 } from "@/lib/analytics/respostas";
 
 const janela = { de: "2026-11-01", ate: "2026-12-01", fuso: "America/Sao_Paulo", aviso: null };
@@ -55,5 +56,18 @@ describe("listas cortadas pelo banco", () => {
   it("funil: abaixo do corte, a coorte sai", () => {
     const r = funil(2) as unknown as { coorte: unknown };
     expect(JSON.stringify(r.coorte)).toMatch(/"leads":30/);
+  });
+});
+
+describe("cobertura grosseira de /saude", () => {
+  it("com 5 a 9 leads a cobertura sai suprimida, nunca com n = 0", () => {
+    const r = montarSaude({ medido_em: "2026-12-23T12:00:00Z", leads_90d: 8, leads_com_origem_90d: 6, leads_meta_ads_90d: 0, leads_meta_ads_com_ad_id_90d: 0, leads_meta_ads_com_ctwa_clid_90d: 0, janela_de_cobertura_dias: 90 });
+    const c = r.cobertura.leads_com_origem as unknown as Record<string, unknown>;
+    expect(c.n).not.toBe(0);
+    expect(c.valor).toBeNull();
+  });
+  it("com 27 leads sai n = 20", () => {
+    const r = montarSaude({ medido_em: "2026-12-23T12:00:00Z", leads_90d: 27, leads_com_origem_90d: 20, leads_meta_ads_90d: 0, leads_meta_ads_com_ad_id_90d: 0, leads_meta_ads_com_ctwa_clid_90d: 0, janela_de_cobertura_dias: 90 });
+    expect((r.cobertura.leads_com_origem as unknown as Record<string, unknown>).n).toBe(20);
   });
 });
