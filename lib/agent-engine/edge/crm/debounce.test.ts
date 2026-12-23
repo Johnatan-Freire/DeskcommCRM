@@ -96,3 +96,27 @@ it('debounceEfetivo: teto de 60s — valor ACIMA do teto é clamado no limite', 
 it('debounceEfetivo: valor NEGATIVO (dado sujo) clampa para 0, não quebra', () => {
   expect(debounceEfetivo(-5, ENV)).toBe(0);
 });
+
+/**
+ * A carona fica anotada no job (produção, 2026-12-17): sem a anotação, a guarda
+ * de mensagem superada do turno descartava o job por causa das mensagens que ele
+ * mesmo carregava. A prova com Postgres real é
+ * tests/invariants/rajada-coalescida-nao-engole-turno.test.ts.
+ */
+it('a mensagem que pega carona é anotada no job, no mesmo comando que o acha', async () => {
+  const params: unknown[][] = [];
+  const query = vi.fn().mockImplementation((sql: string, p: unknown[]) => {
+    params.push(p);
+    return { rows: [{ id: 'job-pendente' }], sql };
+  });
+  const pool = { query } as unknown as pg.Pool;
+
+  const decisao = await decidirRajada(pool, { ...alvo, inboundMessageId: 'msg-2' }, 500, AGORA);
+
+  expect(decisao).toEqual({ tipo: 'coalescido', jobId: 'job-pendente' });
+  expect(query).toHaveBeenCalledTimes(1);
+  const sql = String(query.mock.calls[0]![0]);
+  expect(sql).toContain('carona_inbound_message_ids');
+  expect(sql).toContain('skip locked');
+  expect(params[0]).toEqual(['org1', 'contato1', 'msg-2']);
+});
