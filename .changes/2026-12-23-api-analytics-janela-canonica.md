@@ -20,3 +20,7 @@ ligada com dados reais. Vazia, a API esconde um pouco mais nos meses
 anteriores, nunca menos. Quem já integrava com a versão de teste do contrato
 (0.2.0) precisa ajustar as chamadas: o guia do consumidor, em
 `docs/specs/analytics-v1-guia-do-consumidor.md`, explica a migração.
+
+A credencial do banco usada pela API (`ANALYTICS_DB_URL`) agora chega só ao
+processo `app`. O `worker` e o `voice-agent` recebem a chave vazia, mesmo
+que ela esteja preenchida no `.env`.
