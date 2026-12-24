@@ -142,6 +142,7 @@ export function ApiTokensClient() {
       disabled={desabilitado}
       title={t(s.label)}
       aria-label={`${s.id} — ${t(s.label)}`}
+      aria-pressed={scopes.includes(s.id)}
       className={`rounded-md border px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
         scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
       }`}
