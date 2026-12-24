@@ -146,7 +146,7 @@ export const DEFINICOES: readonly Definicao[] = [
     denominador: "total de leads da coorte",
     exclusoes: [],
     limitacoes: [
-      "AGUARDA A VALIDAÇÃO R1: não está provado que o WAHA/NOWEB entrega ad_id e ctwa_clid de forma consistente. Até lá o endpoint responde indisponivel / aguardando_validacao_r1. A medida para a R1 sai agregada em /saude (cobertura.leads_meta_ads_com_ad_id e _com_ctwa_clid).",
+      "AGUARDA A VALIDAÇÃO R1: não está provado que o provedor do WhatsApp entrega ad_id e ctwa_clid de forma consistente. Até lá o endpoint responde indisponivel / aguardando_validacao_r1. A medida para a R1 sai agregada em /saude (cobertura.leads_meta_ads_com_ad_id e _com_ctwa_clid).",
       "Só primeiro toque. Sem nome de campanha ou conjunto: o MCP da Meta junta pelo ad_id.",
       "ad_id só sai se for numérico; utm_campaign só com letras, números, ponto, hífen e sublinhado (até 80).",
     ],

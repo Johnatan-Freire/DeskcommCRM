@@ -5,7 +5,7 @@
  * função SQL (`fn_analytics_leads`, `p_agrupar_por` = `anuncio` | `campanha`) e
  * é provado com dados fictícios em `tests/invariants/analytics-agregadores.test.ts`.
  * O que falta é a validação R1 (DSK-INT-01 §4.2 e §11): medir, com dado real, se
- * o WAHA/NOWEB entrega `externalAdReply` com `ad_id` e `ctwaClid` de forma
+ * o provedor do WhatsApp entrega `externalAdReply` com `ad_id` e `ctwaClid` de forma
  * consistente — e quanto dos leads `meta_ads` fica sem eles. Sem essa medida,
  * um ranking de anúncios pode estar contando só a fração que o protocolo deixou
  * passar, e o consumidor não teria como saber.

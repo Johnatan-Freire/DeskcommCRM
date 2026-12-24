@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/analytics/saude — a saúde do DADO, para a integração de analytics.
  *
- * Não é o `/api/v1/health` da infraestrutura (Supabase, Redis, WAHA). Responde
+ * Não é o `/api/v1/health` da infraestrutura (Supabase, Redis, canal de WhatsApp). Responde
  * a pergunta de quem consome a API: "posso confiar nos números agora, e até
  * quando vale a minha credencial?" — última mensagem recebida, atraso da fila de
  * eventos, cobertura de origem dos leads e, para a validação R1, quanto dos leads

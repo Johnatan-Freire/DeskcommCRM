@@ -197,7 +197,7 @@ describe("corpoDoEnvio — a foto chega ao handler como imagem da conversa", () 
   });
 
   // 8006 — o material do agente: o tipo sai do MIME. Vídeo marcado como imagem
-  // não sai pelo canal (o WAHA manda pelo endpoint de imagem).
+  // não sai pelo canal (o provedor do canal manda pelo endpoint de imagem).
   it("material de vídeo: type video e o material_id na metadata (é o que barra o reenvio)", () => {
     expect(
       corpoDoEnvio(
