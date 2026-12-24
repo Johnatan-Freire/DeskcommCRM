@@ -54773,7 +54773,13 @@ alter role analytics_executor set default_transaction_read_only = on;
 
 -- O `postgres` do Supabase não é superusuário: para transferir a posse das
 -- funções ele precisa poder assumir o papel novo (PG16+ dá ao criador só ADMIN).
-grant analytics_leitor to current_user;
+-- O nome vai resolvido por `format('%I', current_user)`: a forma literal
+-- `grant ... to current_user` derruba o servidor na imagem supabase/postgres
+-- 15.8.1.085 (signal 11, medido em 24/12/2026), e `to postgres` erraria o
+-- papel quando quem aplica é outro (supabase_admin, por exemplo).
+do $$ begin
+  execute format('grant analytics_leitor to %I', current_user);
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- O que a dona das funções enxerga: VISÕES num schema privado, nunca as tabelas.
