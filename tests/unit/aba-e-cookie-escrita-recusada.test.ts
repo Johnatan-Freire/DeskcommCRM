@@ -29,7 +29,7 @@ import {
   definirOrgDaAba,
 } from "@/lib/auth/org-da-aba";
 import { requireRole } from "@/lib/auth/require-role";
-import { loadAuthUser, orgAtivaSemPortao } from "@/lib/auth/server";
+import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import type { AuthUser, Role } from "@/lib/auth/types";
 
@@ -37,7 +37,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({
   mfaEmDivida: vi.fn(async () => false),
   loadAuthUser: vi.fn(),
-  orgAtivaSemPortao: vi.fn(),
+  resolveActiveOrg: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
@@ -63,13 +63,12 @@ const user = {
 
 /** O que a REQUISIÇÃO traz: cookie `active_org` já resolvido + header da aba. */
 function requisicao(opts: { cookie: string | null; aba?: string | null }) {
-  vi.mocked(orgAtivaSemPortao).mockResolvedValue(
+  vi.mocked(resolveActiveOrg).mockResolvedValue(
     opts.cookie
       ? {
           orgId: opts.cookie,
           name: opts.cookie === ORG_DO_COOKIE ? "B" : "A",
           role: "admin",
-          org_status: "active",
         }
       : null,
   );
