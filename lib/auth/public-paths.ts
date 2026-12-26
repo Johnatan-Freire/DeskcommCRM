@@ -151,6 +151,13 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/api\/v1\/ai\/agents\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/publish$/i,
   /^\/api\/v1\/ai\/agents\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/versions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^\/api\/v1\/ai\/agents\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/versions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/test$/i,
+  // API ANALYTICS (DSK-INT-02). Só Bearer `dsk_…` de FINALIDADE analytics,
+  // resolvido por `lib/analytics/auth.ts` DENTRO da rota (sessão de navegador é
+  // recusada lá; a organização sai da linha do token). Enumerados e ancorados:
+  // só os endpoints que existem (`ENDPOINTS_IMPLEMENTADOS`, lib/analytics/versao.ts;
+  // o teste do contrato confere) — endpoint novo só fica alcançável quando entra
+  // aqui, junto da rota.
+  /^\/api\/v1\/analytics\/(saude|definicoes|leads|funil|perdas|atendimento\/tempos|followup|pendencias|matriculas)$/,
   /^\/_next\//,
   /^\/favicon\.ico$/,
   // O ícone da aba (`app/icon.tsx`), que o `<head>` de TODA página pede —

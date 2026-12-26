@@ -1,0 +1,3888 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DeskcommCRM — API Analytics",
+    "version": "0.3.0",
+    "summary": "Leitura agregada de inteligência comercial, para integrações servidor a servidor.",
+    "description": "Contrato da API Analytics (DSK-INT-03, fase 2; contrato 0.3.0).\n\n**Mudou da 0.2.0 para a 0.3.0** (o consumidor precisa ajustar as chamadas): janela\ncanônica de um mês no lugar de `[de, ate)` livre; `granularidade` só `total` ou\n`quinzena`; `agrupar_por=funil` e `funil_id` saíram de `/leads`; `funil_id` saiu de\n`/perdas`; em `/funil`, `funil_id` recorta a resposta da organização (a mesma supressão);\n`dias_parado` só aceita a lista fixa; 400 de janela traz o `motivo`. Ver o guia do\nconsumidor, seção 10.\n\n**Estado desta versão.** Nove endpoints implementados (`paths`): `/saude`, `/definicoes`,\n`/leads`, `/funil`, `/perdas`, `/atendimento/tempos`, `/followup`, `/pendencias` e\n`/matriculas`. Os que ainda não existem estão em `x-planejados` (o proxy responde 401\na eles); capacidades que o produto não tem estão em `x-indisponiveis`.\n\n**Atribuição por anúncio NÃO está liberada para uso real.** `/leads?agrupar_por=anuncio`\ne `?agrupar_por=campanha` respondem `agrupamento` = `indisponivel` /\n`aguardando_validacao_r1` até a validação R1 (o CTWA do provedor do WhatsApp entregar `ad_id` e\n`ctwa_clid` de forma consistente). A medida para a R1 está em `/saude` → `cobertura`.\n\n**Matrícula paga não existe nesta versão.** `/matriculas` separa pré-matrícula,\nmatrícula registrada à mão pela equipe e matrícula paga (`inexistente` /\n`integracao_escolar_inexistente`). Nenhum número desta API comprova pagamento — nem\nlead ganho, nem pré-matrícula, nem evento Purchase.\n\n**Autenticação.** Somente `Authorization: Bearer dsk_…` com um token de FINALIDADE\nanalytics: todos os escopos `analytics:*`, prazo de no máximo 90 dias, sem `role:*`\ne sem nenhum outro escopo. Sessão de navegador é recusada (401). Token comum, misto,\nsem prazo ou com prazo maior recebe 403 `token_finalidade_incompativel`. A revogação\nvale na chamada seguinte, mesmo com o cache quente.\n\n**Organização.** Vem exclusivamente da credencial. `organization_id`, `org`,\n`tenant_id`, `organizacao` e qualquer parâmetro desconhecido (inclusive os que saíram na\n0.3.0, como `funil_id` em `/leads` e `/perdas`) são recusados com 400.\nNão há como escolher tabela, coluna, expressão ou agrupamento fora das listas fechadas.\n\n**Cota ponderada.** Janela de 60 s; 30 unidades por token e 120 por organização (soma\nde todos os tokens dela). Cada endpoint custa `x-custo` unidades. 429 traz `Retry-After`\ne `X-RateLimit-*`. Sem o armazenamento da cota, 503 (falha fechada).\n\n**Cache.** Por organização + endpoint + parâmetros normalizados + versão das\ndefinições, com o TTL de `x-cache-segundos`. A credencial é validada ANTES do cache\n(revogação vale com cache quente). Erro nunca é cacheado. `regua.medido_em` diz quando\no número foi calculado. Coorte NÃO é imutável: o mesmo período muda enquanto houver\nleads abertos.\n\n**Paginação.** Nenhum endpoint desta versão pagina: as listas têm teto fixo e somam o\nresto em `__outros__` (ou informam quantos ficaram de fora). Não há cursor.\n\n**Ausência não é zero.** Toda medida é um número ou um objeto `Ausencia`\n(`suprimido`, `indisponivel`, `inexistente`, `nao_aplicavel`) com o motivo. Contagens\nde 1 a 4 são suprimidas (k = 5). Quem decide o que esconder é um auditor exato\n(`lib/analytics/auditor.ts`): nenhuma célula de 1 a 4 fica deduzível por qualquer\ncombinação de somas e subtrações do que sai à mostra — a supressão complementar das\nvizinhas é o caso mais comum disso. Se esconder mais não bastar, a resposta inteira sai\n`suprimido` (falha fechada). Lista que chega ao teto do banco (constantes `CORTE_*` de\n`lib/analytics/respostas.ts`) sai com as partes suprimidas e o total à mostra — o total menos\nas partes revelaria o resto cortado (detalhe em cada operação). Mediana exige 5 medidas, p90 exige 20. Suprimido NÃO é zero\ne não deve ser reconstruído nem somado como zero.\n\n**Janela canônica (0.3.0).** Toda consulta com período cobre UM mês do calendário:\n`de` = dia 1 e `ate` = dia 1 do mês seguinte, informados juntos (ou nenhum dos dois).\nNão há janela de vários meses nem de dias avulsos. O mês é cortado em blocos fixos,\ndefinidos por `FRONTEIRAS_DOS_BLOCOS` em `lib/analytics/janela-canonica.ts` — nesta\nversão, quinzenas (1–15 e 16–fim). Um bloco está fechado quando o dia seguinte a ele já\ncomeçou em todo fuso (UTC−12). Só `/leads` e `/matriculas` respondem o mês em curso, e\nsó até o fim do último bloco fechado (aviso `mes_em_curso_ate_o_ultimo_bloco_fechado`,\n`regua.ate` = fim efetivo). `/funil`, `/perdas`, `/atendimento/tempos` e `/followup`\nrespondem só mês encerrado. Cada recorte publicado de um mês (até o fim de cada bloco\nfechado) é decidido levando em conta o que os recortes anteriores do MESMO mês\npublicaram: a célula que a diferença entre dois recortes revelaria é escondida. Isto\nfecha a inferência por consultas sobrepostas que a 0.2.0 admitia. O que sobra está em\n`/definicoes`: a coorte muda com o tempo, e duas leituras do mesmo mês em dias diferentes\npodem diferir por um encerramento.\n\n**Erros da fonte.** Consulta acima do teto de tempo → 503\n`analytics_consulta_excedeu_tempo` (cancelada no servidor); concorrência esgotada →\n503 `analytics_ocupado`; banco fora do ar → 503 `analytics_fonte_indisponivel`. Nunca\nzero no lugar de erro.\n\n**Envelope.** Sucesso: `{ data }`. Erro: `{ error: { code, message, details? } }`.\nToda resposta traz `X-Request-Id`, o mesmo da auditoria.\n\n**Fixtures.** Respostas de exemplo, fictícias e determinísticas, em\n`docs/specs/analytics-v1-fixtures/` (geradas por `tests/fixtures/gerar-fixtures-analytics.ts`).\n",
+    "contact": {
+      "name": "DeskcommCRM"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://{dominio}/api/v1/analytics",
+      "variables": {
+        "dominio": {
+          "default": "crm.exemplo.com.br",
+          "description": "Domínio da instalação. Somente HTTPS."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "tokenDeAnalytics": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "operacao",
+      "description": "Saúde do dado e catálogo de réguas."
+    },
+    {
+      "name": "comercial",
+      "description": "Leads, funil e perdas."
+    },
+    {
+      "name": "atendimento",
+      "description": "Tempos, follow-up e pendências."
+    },
+    {
+      "name": "matriculas",
+      "description": "Pré-matrículas e matrículas registradas; paga inexistente."
+    }
+  ],
+  "paths": {
+    "/saude": {
+      "get": {
+        "operationId": "lerSaude",
+        "tags": [
+          "operacao"
+        ],
+        "summary": "Saúde do dado e validade da credencial",
+        "description": "Não é o health check da infraestrutura. Diz se os números podem ser usados agora\n(última mensagem recebida, fila de eventos), mede a cobertura de origem e de anúncio\n(a medida da validação R1) e informa até quando a credencial vale. A credencial é\nmontada por token, nunca a partir do cache.\n",
+        "x-estado": "implementado",
+        "x-escopo": "qualquer analytics:*",
+        "x-custo": 2,
+        "responses": {
+          "200": {
+            "description": "Saúde",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Saude"
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "status": "ok",
+                    "versao_api": "0.3.0",
+                    "versao_definicoes": "2026-12-23.2",
+                    "medido_em": "2026-12-16T12:00:00.000Z",
+                    "endpoints_implementados": [
+                      "/saude",
+                      "/definicoes",
+                      "/leads",
+                      "/funil",
+                      "/perdas",
+                      "/atendimento/tempos",
+                      "/followup",
+                      "/pendencias",
+                      "/matriculas"
+                    ],
+                    "credencial": {
+                      "escopos": [
+                        "analytics:leads",
+                        "analytics:funil"
+                      ],
+                      "expira_em": "2027-03-16T13:00:00.000Z",
+                      "dias_para_expirar": 89
+                    },
+                    "dados": {
+                      "medido_em": "2026-12-16T12:00:00.000Z",
+                      "ultima_mensagem_recebida": {
+                        "em": "2026-11-10T21:00:00+00:00",
+                        "minutos_desde": 51300
+                      },
+                      "fila_de_eventos": {
+                        "pendentes": 0,
+                        "atraso_segundos": 0
+                      },
+                      "cobertura": {
+                        "janela_dias": 90,
+                        "leads_com_origem": {
+                          "valor": 0.58,
+                          "n": 20
+                        },
+                        "leads_meta_ads_com_ad_id": {
+                          "valor": null,
+                          "disponibilidade": "suprimido",
+                          "motivo": "protecao_de_amostra"
+                        },
+                        "leads_meta_ads_com_ctwa_clid": {
+                          "valor": null,
+                          "disponibilidade": "suprimido",
+                          "motivo": "protecao_de_amostra"
+                        }
+                      },
+                      "atribuicao_por_anuncio": {
+                        "liberada_para_uso": false,
+                        "motivo": "aguardando_validacao_r1"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErroInterno"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        },
+        "x-cache-segundos": 60
+      }
+    },
+    "/definicoes": {
+      "get": {
+        "operationId": "lerDefinicoes",
+        "tags": [
+          "operacao"
+        ],
+        "summary": "Catálogo versionado das réguas de cada indicador",
+        "description": "Para cada indicador: definição, versão, fonte, régua (coorte, movimento ou fotografia),\ndenominador, exclusões, limitações, comparabilidade com as telas do CRM, disponibilidade\nnesta versão, endpoint e campo. O consumidor lê o catálogo antes de apresentar qualquer número.\n",
+        "x-estado": "implementado",
+        "x-escopo": "qualquer analytics:*",
+        "x-custo": 1,
+        "responses": {
+          "200": {
+            "description": "Catálogo",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "versao_api",
+                        "versao_definicoes",
+                        "k_minimo",
+                        "indicadores"
+                      ],
+                      "properties": {
+                        "versao_api": {
+                          "type": "string"
+                        },
+                        "versao_definicoes": {
+                          "type": "string"
+                        },
+                        "k_minimo": {
+                          "type": "integer",
+                          "const": 5
+                        },
+                        "indicadores": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Definicao"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "versao_api": "0.3.0",
+                    "versao_definicoes": "2026-12-23.2",
+                    "k_minimo": 5,
+                    "indicadores": [
+                      {
+                        "indicador": "taxa_de_fechamento",
+                        "titulo": "Taxa de fechamento entre encerrados",
+                        "definicao": "Ganhos ÷ (ganhos + perdidos). Em coorte: dos leads criados na janela que já encerraram. Em movimento: dos encerramentos (closed_at) ocorridos na janela.",
+                        "fonte": [
+                          "crm_leads.status",
+                          "crm_leads.closed_at"
+                        ],
+                        "regua": [
+                          "coorte",
+                          "movimento"
+                        ],
+                        "denominador": "negócios encerrados (ganhos + perdidos)",
+                        "exclusoes": [
+                          "leads abertos (fora do denominador, publicados à parte)"
+                        ],
+                        "limitacoes": [
+                          "NÃO é a conversão de todos os leads captados: os abertos ficam fora. Para isso, use ganhos_sobre_leads_da_coorte, que divide pelos leads da coorte e cresce enquanto ela amadurece.",
+                          "Taxa de perda = 1 − esta taxa, com o mesmo denominador.",
+                          "Lead reaberto deixa de contar como encerrado.",
+                          "Coorte não fica imutável quando o período termina: os leads continuam ganhando, perdendo e sendo reabertos, e o número muda. A resposta traz abertos e o aviso coorte_imatura quando mais de 20% ainda estão abertos.",
+                          "Contagens de 1 a 4 são suprimidas (k = 5). A decisão é de um auditor exato (lib/analytics/auditor.ts): nenhuma célula de 1 a 4 fica deduzível por qualquer combinação de somas e subtrações dos números à mostra na resposta — a supressão complementar das vizinhas é o caso mais comum disso. Taxa some junto com qualquer célula que a compõe. Entre consultas (0.3.0): só existem janelas canônicas; em /leads e /matriculas, que respondem o mês em curso, cada recorte publicado do mês (até o dia 15 e o mês inteiro) é decidido levando em conta o que os recortes anteriores do mesmo mês publicaram. Lista que chega ao teto do banco (constantes CORTE_* de lib/analytics/respostas.ts: funis da coorte e dos fechamentos em /funil, origens em /matriculas, linhas em /perdas) tem as partes suprimidas e o total à mostra, porque o total menos as partes revelaria o resto cortado; em /perdas, tudo sai suprimido. Em /leads por origem, se o grupo __outros__ aparecer em qualquer recorte do mês, nenhuma origem sai daquele recorte em diante. Falha fechada: se esconder mais não bastar, a resposta inteira sai suprimida. Suprimido não é zero. Não é anonimização absoluta: a coorte muda com o tempo (um lead fechado depois), e duas leituras do mesmo mês em dias diferentes podem diferir por um encerramento."
+                        ],
+                        "comparabilidade": "Não equivale a Desempenho › Atendentes (fn_attendant_metrics), que exclui leads de dono IA e a transferência de funil.",
+                        "disponibilidade": "implementado",
+                        "fase": 2,
+                        "escopo_necessario": "analytics:funil",
+                        "endpoint": "/funil",
+                        "campo": "coorte.funis[].taxa_de_fechamento_entre_encerrados, fechamentos_no_periodo",
+                        "versao_definicao": "2026-12-23.2"
+                      },
+                      {
+                        "indicador": "leads_por_campanha_e_anuncio",
+                        "titulo": "Leads por campanha e anúncio",
+                        "definicao": "Leads da coorte agrupados por source_metadata.ad_id (CTWA, só leads meta_ads) ou por source_metadata.utm_campaign (site e formulário).",
+                        "fonte": [
+                          "crm_leads.source_metadata.ad_id",
+                          "crm_leads.source_metadata.utm_campaign"
+                        ],
+                        "regua": [
+                          "coorte"
+                        ],
+                        "denominador": "total de leads da coorte",
+                        "exclusoes": [],
+                        "limitacoes": [
+                          "AGUARDA A VALIDAÇÃO R1: não está provado que o provedor do WhatsApp entrega ad_id e ctwa_clid de forma consistente. Até lá o endpoint responde indisponivel / aguardando_validacao_r1. A medida para a R1 sai agregada em /saude (cobertura.leads_meta_ads_com_ad_id e _com_ctwa_clid).",
+                          "Só primeiro toque. Sem nome de campanha ou conjunto: o MCP da Meta junta pelo ad_id.",
+                          "ad_id só sai se for numérico; utm_campaign só com letras, números, ponto, hífen e sublinhado (até 80)."
+                        ],
+                        "comparabilidade": "Sem tela equivalente nesta versão.",
+                        "disponibilidade": "aguardando_validacao",
+                        "fase": 2,
+                        "escopo_necessario": "analytics:leads",
+                        "endpoint": "/leads",
+                        "campo": "agrupamento (agrupar_por=anuncio | campanha)",
+                        "versao_definicao": "2026-12-23.2"
+                      },
+                      {
+                        "indicador": "matriculas_pagas",
+                        "titulo": "Matrículas pagas",
+                        "definicao": "Matrículas com pagamento confirmado pelo sistema escolar.",
+                        "fonte": [],
+                        "regua": [],
+                        "denominador": null,
+                        "exclusoes": [],
+                        "limitacoes": [
+                          "INEXISTENTE: o CRM não recebe pagamento do sistema escolar. Depende da integração D9 (IDs internos de lead e pré-matrícula, nunca telefone ou CPF como chave). Até lá, /matriculas responde inexistente / integracao_escolar_inexistente."
+                        ],
+                        "comparabilidade": "—",
+                        "disponibilidade": "inexistente",
+                        "fase": 6,
+                        "escopo_necessario": "analytics:atribuicao",
+                        "endpoint": "/matriculas",
+                        "campo": "matriculas_pagas",
+                        "versao_definicao": "2026-12-23.2"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErroInterno"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        },
+        "x-cache-segundos": 0
+      }
+    },
+    "/leads": {
+      "get": {
+        "operationId": "lerLeads",
+        "tags": [
+          "comercial"
+        ],
+        "summary": "Leads da coorte de um mês, em quinzenas e por agrupamento",
+        "description": "Leads criados no mês pedido, com o status ATUAL. Aceita o mês em curso, até o fim do último bloco fechado. A resposta sem agrupamento e a agrupada saem da MESMA decisão de supressão (tomada sobre a tabela inteira: total, blocos e origem), e nunca discordam sobre o que esconder. Se o grupo `__outros__` aparecer em QUALQUER recorte do mês, nenhuma origem sai daquele recorte em diante (o total continua saindo). `agrupar_por=anuncio|campanha` responde `agrupamento` indisponível (`aguardando_validacao_r1`) até a validação R1. `funil_id` e `agrupar_por=funil` saíram na 0.3.0 (400).\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:leads",
+        "x-custo": 3,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "coorte"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          },
+          {
+            "$ref": "#/components/parameters/Granularidade"
+          },
+          {
+            "$ref": "#/components/parameters/AgruparPor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDeLeads"
+                    }
+                  }
+                },
+                "examples": {
+                  "por_origem": {
+                    "summary": "Por origem — com supressão complementar",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "coorte",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "leads_por_periodo",
+                            "leads_por_origem"
+                          ]
+                        },
+                        "total": {
+                          "leads": 22,
+                          "ganhos": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "perdidos": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "abertos": 11,
+                          "ainda_abertos": {
+                            "valor": 0.5,
+                            "n": 22
+                          }
+                        },
+                        "contatos_novos": 9,
+                        "serie": null,
+                        "agrupamento": {
+                          "por": "origem",
+                          "grupos": [
+                            {
+                              "chave": "manual",
+                              "rotulo": null,
+                              "grupos_somados": 1,
+                              "leads": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ganhos": 0,
+                              "perdidos": 0,
+                              "abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            },
+                            {
+                              "chave": "meta_ads",
+                              "rotulo": null,
+                              "grupos_somados": 1,
+                              "leads": 8,
+                              "ganhos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "perdidos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "abertos": 0
+                            },
+                            {
+                              "chave": "site",
+                              "rotulo": null,
+                              "grupos_somados": 1,
+                              "leads": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ganhos": 0,
+                              "perdidos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            }
+                          ]
+                        },
+                        "avisos": [
+                          "coorte_imatura"
+                        ]
+                      }
+                    }
+                  },
+                  "anuncio_aguardando_r1": {
+                    "summary": "Atribuição por anúncio ainda bloqueada",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "coorte",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "leads_por_periodo",
+                            "leads_por_anuncio"
+                          ]
+                        },
+                        "total": {
+                          "leads": 22,
+                          "ganhos": 6,
+                          "perdidos": 5,
+                          "abertos": 11,
+                          "ainda_abertos": {
+                            "valor": 0.5,
+                            "n": 22
+                          }
+                        },
+                        "contatos_novos": 9,
+                        "serie": null,
+                        "agrupamento": {
+                          "valor": null,
+                          "disponibilidade": "indisponivel",
+                          "motivo": "aguardando_validacao_r1"
+                        },
+                        "avisos": [
+                          "coorte_imatura"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/funil": {
+      "get": {
+        "operationId": "lerFunil",
+        "tags": [
+          "comercial"
+        ],
+        "summary": "Passagem entre etapas, coorte, fechamentos e tempo na etapa",
+        "description": "Quatro blocos com réguas diferentes, cada um rotulado: `passagem` (movimento, a mesma régua de Desempenho › Funil), `coorte` (leads criados na janela, com qualificação pela etapa CONFIGURADA no funil — sem configuração, `configuracao_ausente`), `fechamentos_no_periodo` (movimento por `closed_at`) e `tempo_na_etapa` (saídas na janela, mediana/p90). A taxa de fechamento é entre ENCERRADOS e não é conversão de todos os leads. Só mês encerrado (mês em curso → 400 `mes_em_curso_so_em_leads_e_matriculas`). Com `funil_id`, a resposta é um RECORTE da resposta da organização inteira: as mesmas células suprimidas, nunca uma supressão própria; funil inexistente ou de outra organização → 404. Se a lista de funis de `coorte` ou de `fechamentos_no_periodo` chegar ao teto (`CORTE_DE_FUNIS`), as partes por funil daquela lista saem suprimidas e o total da organização continua à mostra.\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:funil",
+        "x-custo": 5,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "movimento",
+          "coorte"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          },
+          {
+            "$ref": "#/components/parameters/FunilId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDeFunil"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Funil com supressão e qualificação não configurada num funil",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "movimento",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "conversao_por_etapa",
+                            "taxa_de_qualificacao",
+                            "taxa_de_fechamento",
+                            "taxa_de_perda",
+                            "tempo_em_cada_etapa"
+                          ]
+                        },
+                        "passagem": {
+                          "regua": "movimento",
+                          "funis": [
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "funil": "Comercial",
+                              "etapas": [
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+                                  "etapa": "Novo",
+                                  "posicao": 1,
+                                  "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+                                  "entraram": 20,
+                                  "passaram": 14,
+                                  "taxa_de_passagem": {
+                                    "valor": 0.7,
+                                    "n": 20
+                                  },
+                                  "desvios": 0,
+                                  "saidas_sem_entrada_na_janela": 0
+                                },
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+                                  "etapa": "Qualificado",
+                                  "posicao": 2,
+                                  "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+                                  "entraram": 14,
+                                  "passaram": 13,
+                                  "taxa_de_passagem": {
+                                    "valor": 0.9286,
+                                    "n": 14
+                                  },
+                                  "desvios": {
+                                    "valor": null,
+                                    "disponibilidade": "suprimido",
+                                    "motivo": "protecao_de_amostra"
+                                  },
+                                  "saidas_sem_entrada_na_janela": 0
+                                },
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+                                  "etapa": "Proposta",
+                                  "posicao": 3,
+                                  "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+                                  "entraram": 13,
+                                  "passaram": 6,
+                                  "taxa_de_passagem": {
+                                    "valor": 0.4615,
+                                    "n": 13
+                                  },
+                                  "desvios": 6,
+                                  "saidas_sem_entrada_na_janela": {
+                                    "valor": null,
+                                    "disponibilidade": "suprimido",
+                                    "motivo": "protecao_de_amostra"
+                                  }
+                                },
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+                                  "etapa": "Ganho",
+                                  "posicao": 4,
+                                  "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+                                  "entraram": 7,
+                                  "passaram": 0,
+                                  "taxa_de_passagem": {
+                                    "valor": 0,
+                                    "n": 7
+                                  },
+                                  "desvios": 0,
+                                  "saidas_sem_entrada_na_janela": 0
+                                },
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+                                  "etapa": "Perdido",
+                                  "posicao": 5,
+                                  "proxima_etapa_id": null,
+                                  "entraram": 6,
+                                  "passaram": 0,
+                                  "taxa_de_passagem": {
+                                    "valor": null,
+                                    "disponibilidade": "nao_aplicavel",
+                                    "motivo": "denominador_zero"
+                                  },
+                                  "desvios": {
+                                    "valor": null,
+                                    "disponibilidade": "suprimido",
+                                    "motivo": "protecao_de_amostra"
+                                  },
+                                  "saidas_sem_entrada_na_janela": 0
+                                }
+                              ]
+                            },
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+                              "funil": "Secundario",
+                              "etapas": [
+                                {
+                                  "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+                                  "etapa": "Entrada",
+                                  "posicao": 1,
+                                  "proxima_etapa_id": null,
+                                  "entraram": {
+                                    "valor": null,
+                                    "disponibilidade": "suprimido",
+                                    "motivo": "protecao_de_amostra"
+                                  },
+                                  "passaram": 0,
+                                  "taxa_de_passagem": {
+                                    "valor": null,
+                                    "disponibilidade": "nao_aplicavel",
+                                    "motivo": "denominador_zero"
+                                  },
+                                  "desvios": 0,
+                                  "saidas_sem_entrada_na_janela": 0
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        "coorte": {
+                          "regua": "coorte",
+                          "funis": [
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "funil": "Comercial",
+                              "leads": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ganhos": 6,
+                              "perdidos": 5,
+                              "abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "taxa_de_fechamento_entre_encerrados": {
+                                "valor": 0.5455,
+                                "n": 11
+                              },
+                              "ganhos_sobre_leads_da_coorte": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ainda_abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "qualificados": 14,
+                              "taxa_de_qualificacao": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            },
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+                              "funil": "Secundario",
+                              "leads": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ganhos": 0,
+                              "perdidos": 0,
+                              "abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "taxa_de_fechamento_entre_encerrados": {
+                                "valor": null,
+                                "disponibilidade": "nao_aplicavel",
+                                "motivo": "denominador_zero"
+                              },
+                              "ganhos_sobre_leads_da_coorte": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "ainda_abertos": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "qualificados": {
+                                "valor": null,
+                                "disponibilidade": "indisponivel",
+                                "motivo": "configuracao_ausente"
+                              },
+                              "taxa_de_qualificacao": {
+                                "valor": null,
+                                "disponibilidade": "indisponivel",
+                                "motivo": "configuracao_ausente"
+                              }
+                            }
+                          ]
+                        },
+                        "fechamentos_no_periodo": {
+                          "regua": "movimento",
+                          "funis": [
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "funil": "Comercial",
+                              "ganhos": 9,
+                              "perdidos": 5,
+                              "taxa_de_fechamento": {
+                                "valor": 0.6429,
+                                "n": 14
+                              }
+                            }
+                          ]
+                        },
+                        "tempo_na_etapa": {
+                          "regua": "movimento",
+                          "etapas": [
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+                              "etapa": "Novo",
+                              "saidas": 14,
+                              "mediana_horas": 40.6,
+                              "p90_horas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            },
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+                              "etapa": "Qualificado",
+                              "saidas": 13,
+                              "mediana_horas": 72,
+                              "p90_horas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            },
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+                              "etapa": "Proposta",
+                              "saidas": 15,
+                              "mediana_horas": 291,
+                              "p90_horas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            },
+                            {
+                              "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                              "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+                              "etapa": "Perdido",
+                              "saidas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "mediana_horas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "p90_horas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              }
+                            }
+                          ]
+                        },
+                        "avisos": [
+                          "coorte_imatura",
+                          "qualificacao_nao_configurada_em_algum_funil"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "404": {
+            "$ref": "#/components/responses/NaoEncontrado"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/perdas": {
+      "get": {
+        "operationId": "lerPerdas",
+        "tags": [
+          "comercial"
+        ],
+        "summary": "Perdidos no período por categoria, motivo e etapa de origem",
+        "description": "Movimento (closed_at na janela). Motivo só sai se for rótulo cadastrado no funil ou código canônico; o resto vira `fora_da_lista`. Valor somado por moeda. Só mês encerrado. Da organização inteira: `funil_id` saiu na 0.3.0 (400) — motivos de um funil contra os da organização isolavam o funil vizinho pela diferença. Se as linhas chegarem ao teto do banco (`CORTE_DE_LINHAS_DE_PERDA`), TUDO sai suprimido: o total menos as partes revelaria o resto cortado.\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:funil",
+        "x-custo": 3,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "movimento"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDePerdas"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Perdas com supressão",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "movimento",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "motivos_de_perda"
+                          ]
+                        },
+                        "total_perdidos": 5,
+                        "por_categoria": [
+                          {
+                            "categoria": "Nos",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "valor": [
+                              {
+                                "moeda": "BRL",
+                                "perdidos": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                },
+                                "valor_cents": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "categoria": "Nós",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "valor": [
+                              {
+                                "moeda": "BRL",
+                                "perdidos": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                },
+                                "valor_cents": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "categoria": "sem_categoria",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "valor": [
+                              {
+                                "moeda": "BRL",
+                                "perdidos": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                },
+                                "valor_cents": {
+                                  "valor": null,
+                                  "disponibilidade": "suprimido",
+                                  "motivo": "protecao_de_amostra"
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "por_motivo": [
+                          {
+                            "motivo": "Preco alto",
+                            "categoria": "Nos",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "motivo": "price",
+                            "categoria": "Nós",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "motivo": "fora_da_lista",
+                            "categoria": "sem_categoria",
+                            "perdidos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          }
+                        ],
+                        "por_etapa_de_origem": [
+                          {
+                            "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+                            "etapa": "Proposta",
+                            "perdidos": 5
+                          }
+                        ],
+                        "avisos": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/atendimento/tempos": {
+      "get": {
+        "operationId": "lerTemposDeAtendimento",
+        "tags": [
+          "atendimento"
+        ],
+        "summary": "Tempo até a primeira resposta, por respondente e por hora",
+        "description": "Coorte de conversas pela primeira mensagem recebida na janela. Relógio corrido. Sem grupos e sem histórico importado. NÃO equivale a Desempenho › Canais. Só mês encerrado (mês em curso → 400 `mes_em_curso_so_em_leads_e_matriculas`).\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:atendimento",
+        "x-custo": 5,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "coorte"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDeTempos"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Tempos com percentis suprimidos",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "coorte",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "tempo_de_primeira_resposta"
+                          ]
+                        },
+                        "conversas": 7,
+                        "por_respondente": [
+                          {
+                            "respondente": "humano",
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "p90_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "respondente": "ia",
+                            "conversas": 5,
+                            "mediana_segundos": 90,
+                            "p90_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "respondente": "sem_resposta",
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            },
+                            "p90_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          }
+                        ],
+                        "por_hora": [
+                          {
+                            "hora": 0,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 1,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 2,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 3,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 4,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 5,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 6,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 7,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 8,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 9,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 10,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 11,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 12,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 13,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 14,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 15,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 16,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "hora": 17,
+                            "conversas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 18,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 19,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 20,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 21,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 22,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          },
+                          {
+                            "hora": 23,
+                            "conversas": 0,
+                            "respondidas": 0,
+                            "mediana_segundos": {
+                              "valor": null,
+                              "disponibilidade": "nao_aplicavel",
+                              "motivo": "denominador_zero"
+                            }
+                          }
+                        ],
+                        "avisos": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/followup": {
+      "get": {
+        "operationId": "lerFollowup",
+        "tags": [
+          "atendimento"
+        ],
+        "summary": "Inscrições de follow-up por fluxo e desfecho",
+        "description": "Inscrições iniciadas na janela, por situação atual e desfecho registrado. 'Convertida' é o desfecho do fluxo, não matrícula nem pagamento. Só mês encerrado (mês em curso → 400 `mes_em_curso_so_em_leads_e_matriculas`).\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:atendimento",
+        "x-custo": 2,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "coorte"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDeFollowup"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Um fluxo",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "coorte",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "followup_por_desfecho"
+                          ]
+                        },
+                        "fluxos": [
+                          {
+                            "fluxo_id": "e27dfb6d-721b-cdb2-fd54-e373f6304e90",
+                            "fluxo": "Reengajamento",
+                            "inscricoes": 8,
+                            "em_andamento": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "concluidas": 5,
+                            "canceladas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "com_falha": 0,
+                            "com_desfecho": 6,
+                            "desfechos": {
+                              "convertidas": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "responderam": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "esgotadas": 0,
+                              "pediram_para_sair": {
+                                "valor": null,
+                                "disponibilidade": "suprimido",
+                                "motivo": "protecao_de_amostra"
+                              },
+                              "passaram_para_humano": 0
+                            },
+                            "taxa_de_conversao_entre_com_desfecho": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          }
+                        ],
+                        "fluxos_omitidos": 0,
+                        "avisos": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/pendencias": {
+      "get": {
+        "operationId": "lerPendencias",
+        "tags": [
+          "atendimento"
+        ],
+        "summary": "Conversas aguardando resposta e leads parados (fotografia)",
+        "description": "Estado no instante da consulta (`regua.medido_em`); sem período. `dias_parado` só da lista fixa (7, 14, 30, 60, 90). Cache de 60 s.\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:atendimento",
+        "x-custo": 3,
+        "x-cache-segundos": 60,
+        "x-regua": [
+          "fotografia"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DiasParado"
+          },
+          {
+            "$ref": "#/components/parameters/FunilId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDePendencias"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Fotografia",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "fotografia",
+                          "de": null,
+                          "ate": null,
+                          "fuso": null,
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "leads_sem_atendimento",
+                            "leads_sem_acompanhamento"
+                          ]
+                        },
+                        "dias_parado": 7,
+                        "conversas": {
+                          "abertas": 8,
+                          "aguardando_resposta": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "faixas_de_espera": {
+                            "ate_1h": 0,
+                            "de_1h_a_4h": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "de_4h_a_24h": 0,
+                            "mais_de_24h": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          }
+                        },
+                        "leads_por_etapa": [
+                          {
+                            "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                            "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+                            "etapa": "Novo",
+                            "abertos": 7,
+                            "parados": 6,
+                            "prazo_da_etapa_horas": null,
+                            "acima_do_prazo": {
+                              "valor": null,
+                              "disponibilidade": "indisponivel",
+                              "motivo": "configuracao_ausente"
+                            }
+                          },
+                          {
+                            "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+                            "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+                            "etapa": "Proposta",
+                            "abertos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "parados": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "prazo_da_etapa_horas": 24,
+                            "acima_do_prazo": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+                            "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+                            "etapa": "Entrada",
+                            "abertos": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "parados": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "prazo_da_etapa_horas": null,
+                            "acima_do_prazo": {
+                              "valor": null,
+                              "disponibilidade": "indisponivel",
+                              "motivo": "configuracao_ausente"
+                            }
+                          }
+                        ],
+                        "avisos": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "404": {
+            "$ref": "#/components/responses/NaoEncontrado"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    },
+    "/matriculas": {
+      "get": {
+        "operationId": "lerMatriculas",
+        "tags": [
+          "matriculas"
+        ],
+        "summary": "Pré-matrículas e matrículas registradas à mão; paga inexistente",
+        "description": "Coorte pela criação da pré-matrícula, com o status atual. `matriculas_pagas` é sempre `inexistente` nesta versão. Pré-matrícula, lead ganho e evento Purchase não comprovam pagamento. Aceita o mês em curso, até o fim do último bloco fechado. Se as origens chegarem ao teto (`CORTE_DE_ORIGENS_DE_MATRICULA`), as partes por origem saem suprimidas e os totais continuam à mostra.\n",
+        "x-estado": "implementado",
+        "x-escopo": "analytics:atribuicao",
+        "x-custo": 2,
+        "x-cache-segundos": 300,
+        "x-regua": [
+          "coorte"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/De"
+          },
+          {
+            "$ref": "#/components/parameters/Ate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores agregados",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RespostaDeMatriculas"
+                    }
+                  }
+                },
+                "examples": {
+                  "sucesso": {
+                    "summary": "Pequena coorte, quase tudo suprimido",
+                    "value": {
+                      "data": {
+                        "regua": {
+                          "tipo": "coorte",
+                          "de": "2026-11-01",
+                          "ate": "2026-12-01",
+                          "fuso": "America/Sao_Paulo",
+                          "medido_em": "2026-12-16T12:00:00.000Z",
+                          "versao_definicoes": "2026-12-16.2",
+                          "k_minimo": 5,
+                          "indicadores": [
+                            "matriculas_registradas",
+                            "matriculas_pagas"
+                          ]
+                        },
+                        "pre_matriculas": 7,
+                        "por_status": {
+                          "novas": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "em_atendimento": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "matriculas_registradas": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "desistencias": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          }
+                        },
+                        "por_quem_registrou": {
+                          "agente_de_ia": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          },
+                          "equipe": {
+                            "valor": null,
+                            "disponibilidade": "suprimido",
+                            "motivo": "protecao_de_amostra"
+                          }
+                        },
+                        "matriculas_registradas_manualmente": {
+                          "valor": null,
+                          "disponibilidade": "suprimido",
+                          "motivo": "protecao_de_amostra"
+                        },
+                        "matriculas_pagas": {
+                          "valor": null,
+                          "disponibilidade": "inexistente",
+                          "motivo": "integracao_escolar_inexistente"
+                        },
+                        "por_origem_do_lead": [
+                          {
+                            "origem_do_lead": "meta_ads",
+                            "pre_matriculas": 5,
+                            "matriculas_registradas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          },
+                          {
+                            "origem_do_lead": "lead_indisponivel",
+                            "pre_matriculas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "matriculas_registradas": 0
+                          },
+                          {
+                            "origem_do_lead": "sem_lead",
+                            "pre_matriculas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            },
+                            "matriculas_registradas": {
+                              "valor": null,
+                              "disponibilidade": "suprimido",
+                              "motivo": "protecao_de_amostra"
+                            }
+                          }
+                        ],
+                        "observacoes": [
+                          "pre_matricula_nao_e_matricula",
+                          "matricula_registrada_e_marcada_a_mao_pela_equipe_e_nao_comprova_pagamento",
+                          "lead_ganho_e_evento_purchase_nao_comprovam_pagamento",
+                          "o_status_e_o_atual_e_a_data_e_a_da_pre_matricula"
+                        ],
+                        "avisos": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ParametroInvalido"
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/Proibido"
+          },
+          "429": {
+            "$ref": "#/components/responses/LimiteExcedido"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServicoIndisponivel"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "tokenDeAnalytics": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "dsk_<prefixo>_<segredo>",
+        "description": "Emitido em Configurações › Tokens de API, marcando só escopos de Analytics. O texto\naparece uma única vez. Credencial em query string é recusada (400\n`auth_in_query_forbidden`) e deve ser considerada vazada.\n"
+      }
+    },
+    "headers": {
+      "X-Request-Id": {
+        "description": "Correlaciona a resposta com a linha de auditoria.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "X-RateLimit-Limit": {
+        "description": "Unidades de custo por janela de 60 s para este token.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "O menor saldo entre o do token e o da organização.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "Segundos até a janela virar (delta, não epoch).",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Retry-After": {
+        "description": "Segundos até tentar de novo.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "Ausencia": {
+        "type": "object",
+        "description": "Medida ausente, com o motivo. Nunca é zero.",
+        "required": [
+          "valor",
+          "disponibilidade",
+          "motivo"
+        ],
+        "properties": {
+          "valor": {
+            "type": "null"
+          },
+          "disponibilidade": {
+            "type": "string",
+            "enum": [
+              "suprimido",
+              "indisponivel",
+              "inexistente",
+              "nao_aplicavel"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "protecao_de_amostra",
+              "fonte_nao_implementada",
+              "denominador_zero",
+              "configuracao_ausente",
+              "aguardando_validacao_r1",
+              "integracao_escolar_inexistente"
+            ]
+          }
+        }
+      },
+      "Contagem": {
+        "description": "Número contado (zero inclusive) ou ausência explicada.",
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 0
+          },
+          {
+            "$ref": "#/components/schemas/Ausencia"
+          }
+        ]
+      },
+      "Taxa": {
+        "description": "Proporção com o denominador usado, ou ausência explicada.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "valor",
+              "n"
+            ],
+            "properties": {
+              "valor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 5
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/Ausencia"
+          }
+        ]
+      },
+      "Credencial": {
+        "type": "object",
+        "required": [
+          "escopos",
+          "expira_em",
+          "dias_para_expirar"
+        ],
+        "properties": {
+          "escopos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EscopoDeAnalytics"
+            }
+          },
+          "expira_em": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dias_para_expirar": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "EscopoDeAnalytics": {
+        "type": "string",
+        "enum": [
+          "analytics:leads",
+          "analytics:funil",
+          "analytics:atendimento",
+          "analytics:atribuicao",
+          "analytics:atendentes"
+        ]
+      },
+      "Saude": {
+        "type": "object",
+        "required": [
+          "status",
+          "versao_api",
+          "versao_definicoes",
+          "medido_em",
+          "credencial",
+          "dados"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "versao_api": {
+            "type": "string"
+          },
+          "versao_definicoes": {
+            "type": "string"
+          },
+          "medido_em": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credencial": {
+            "$ref": "#/components/schemas/Credencial"
+          },
+          "dados": {
+            "$ref": "#/components/schemas/DadosDeSaude"
+          },
+          "endpoints_implementados": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Definicao": {
+        "type": "object",
+        "required": [
+          "indicador",
+          "titulo",
+          "versao_definicao",
+          "definicao",
+          "fonte",
+          "regua",
+          "denominador",
+          "exclusoes",
+          "limitacoes",
+          "disponibilidade",
+          "fase",
+          "escopo_necessario",
+          "endpoint",
+          "campo",
+          "comparabilidade"
+        ],
+        "properties": {
+          "indicador": {
+            "type": "string"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "versao_definicao": {
+            "type": "string"
+          },
+          "definicao": {
+            "type": "string"
+          },
+          "fonte": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "regua": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "coorte",
+                "movimento",
+                "fotografia"
+              ]
+            }
+          },
+          "denominador": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exclusoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limitacoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disponibilidade": {
+            "type": "string",
+            "enum": [
+              "implementado",
+              "aguardando_validacao",
+              "planejado",
+              "inexistente"
+            ]
+          },
+          "fase": {
+            "type": "integer"
+          },
+          "escopo_necessario": {
+            "$ref": "#/components/schemas/EscopoDeAnalytics"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Relativo a /api/v1/analytics; null enquanto não houver."
+          },
+          "campo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comparabilidade": {
+            "type": "string",
+            "description": "Se bate com alguma tela do CRM, e por quê."
+          }
+        }
+      },
+      "Erro": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unauthenticated",
+                  "token_expired",
+                  "token_revoked",
+                  "token_finalidade_incompativel",
+                  "forbidden",
+                  "https_obrigatorio",
+                  "auth_in_query_forbidden",
+                  "validation_failed",
+                  "rate_limited",
+                  "analytics_limite_indisponivel",
+                  "internal_error",
+                  "not_found",
+                  "analytics_consulta_excedeu_tempo",
+                  "analytics_ocupado",
+                  "analytics_fonte_indisponivel"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "Medida": {
+        "description": "Número medido (mediana, horas, segundos) ou ausência explicada.",
+        "oneOf": [
+          {
+            "type": "number"
+          },
+          {
+            "$ref": "#/components/schemas/Ausencia"
+          }
+        ]
+      },
+      "Regua": {
+        "type": "object",
+        "required": [
+          "tipo",
+          "de",
+          "ate",
+          "fuso",
+          "medido_em",
+          "versao_definicoes",
+          "k_minimo",
+          "indicadores"
+        ],
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "coorte",
+              "movimento",
+              "fotografia"
+            ]
+          },
+          "de": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Início inclusivo (dia 1 do mês), no fuso da organização. null em fotografia."
+          },
+          "ate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Fim exclusivo EFETIVO. Mês encerrado: dia 1 do mês seguinte. Mês em curso (`/leads`, `/matriculas`): fim do último bloco fechado, com o aviso `mes_em_curso_ate_o_ultimo_bloco_fechado`."
+          },
+          "fuso": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "medido_em": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "versao_definicoes": {
+            "type": "string"
+          },
+          "k_minimo": {
+            "type": "integer",
+            "const": 5
+          },
+          "indicadores": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Chaves de /definicoes que esta resposta publica."
+          }
+        }
+      },
+      "DadosDeSaude": {
+        "type": "object",
+        "properties": {
+          "medido_em": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ultima_mensagem_recebida": {
+            "type": "object",
+            "properties": {
+              "em": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "minutos_desde": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "em",
+              "minutos_desde"
+            ]
+          },
+          "fila_de_eventos": {
+            "type": "object",
+            "properties": {
+              "pendentes": {
+                "type": "integer"
+              },
+              "atraso_segundos": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pendentes",
+              "atraso_segundos"
+            ]
+          },
+          "cobertura": {
+            "type": "object",
+            "properties": {
+              "janela_dias": {
+                "type": "integer"
+              },
+              "leads_com_origem": {
+                "$ref": "#/components/schemas/Taxa"
+              },
+              "leads_meta_ads_com_ad_id": {
+                "$ref": "#/components/schemas/Taxa"
+              },
+              "leads_meta_ads_com_ctwa_clid": {
+                "$ref": "#/components/schemas/Taxa"
+              }
+            },
+            "required": [
+              "janela_dias",
+              "leads_com_origem",
+              "leads_meta_ads_com_ad_id",
+              "leads_meta_ads_com_ctwa_clid"
+            ],
+            "description": "Medida da R1: quanto dos leads meta_ads dos últimos 90 dias tem ad_id e ctwa_clid."
+          },
+          "atribuicao_por_anuncio": {
+            "type": "object",
+            "properties": {
+              "liberada_para_uso": {
+                "type": "boolean"
+              },
+              "motivo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "liberada_para_uso",
+              "motivo"
+            ]
+          }
+        },
+        "required": [
+          "medido_em",
+          "ultima_mensagem_recebida",
+          "fila_de_eventos",
+          "cobertura",
+          "atribuicao_por_anuncio"
+        ]
+      },
+      "RespostaDeLeads": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "leads": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "ganhos": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "perdidos": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "abertos": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "ainda_abertos": {
+                "$ref": "#/components/schemas/Taxa"
+              }
+            },
+            "required": [
+              "leads",
+              "ganhos",
+              "perdidos",
+              "abertos",
+              "ainda_abertos"
+            ]
+          },
+          "contatos_novos": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contatos criados na janela, sem os fundidos."
+          },
+          "serie": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "periodo": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "Primeiro dia do bloco."
+                    },
+                    "fim": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "Dia seguinte ao último do bloco (exclusivo)."
+                    },
+                    "parcial": {
+                      "type": "boolean"
+                    },
+                    "leads": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "ganhos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "perdidos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "abertos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    }
+                  },
+                  "required": [
+                    "periodo",
+                    "leads"
+                  ]
+                }
+              }
+            ],
+            "description": "null com granularidade=total; com granularidade=quinzena, uma linha por bloco FECHADO do mês."
+          },
+          "agrupamento": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Ausencia"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "por": {
+                    "type": "string",
+                    "enum": [
+                      "origem",
+                      "anuncio",
+                      "campanha"
+                    ]
+                  },
+                  "grupos": {
+                    "type": "array",
+                    "maxItems": 21,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "chave": {
+                          "type": "string"
+                        },
+                        "rotulo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "leads": {
+                          "$ref": "#/components/schemas/Contagem"
+                        },
+                        "ganhos": {
+                          "$ref": "#/components/schemas/Contagem"
+                        },
+                        "perdidos": {
+                          "$ref": "#/components/schemas/Contagem"
+                        },
+                        "abertos": {
+                          "$ref": "#/components/schemas/Contagem"
+                        },
+                        "grupos_somados": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "chave",
+                        "leads"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "por",
+                  "grupos"
+                ]
+              }
+            ]
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "total",
+          "contatos_novos",
+          "serie",
+          "agrupamento",
+          "avisos"
+        ]
+      },
+      "RespostaDeFunil": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "passagem": {
+            "type": "object",
+            "properties": {
+              "regua": {
+                "const": "movimento"
+              },
+              "funis": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "funil_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "funil": {
+                      "type": "string"
+                    },
+                    "etapas": {
+                      "type": "array",
+                      "maxItems": 60,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "etapa_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "etapa": {
+                            "type": "string"
+                          },
+                          "posicao": {
+                            "type": "number"
+                          },
+                          "proxima_etapa_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "entraram": {
+                            "$ref": "#/components/schemas/Contagem"
+                          },
+                          "passaram": {
+                            "$ref": "#/components/schemas/Contagem"
+                          },
+                          "taxa_de_passagem": {
+                            "$ref": "#/components/schemas/Taxa"
+                          },
+                          "desvios": {
+                            "$ref": "#/components/schemas/Contagem"
+                          },
+                          "saidas_sem_entrada_na_janela": {
+                            "$ref": "#/components/schemas/Contagem"
+                          }
+                        },
+                        "required": [
+                          "etapa_id",
+                          "etapa",
+                          "posicao",
+                          "proxima_etapa_id",
+                          "entraram",
+                          "passaram",
+                          "taxa_de_passagem",
+                          "desvios",
+                          "saidas_sem_entrada_na_janela"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "funil_id",
+                    "funil",
+                    "etapas"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "regua",
+              "funis"
+            ]
+          },
+          "coorte": {
+            "type": "object",
+            "properties": {
+              "regua": {
+                "const": "coorte"
+              },
+              "funis": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "funil_id": {
+                      "type": "string"
+                    },
+                    "funil": {
+                      "type": "string"
+                    },
+                    "leads": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "ganhos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "perdidos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "abertos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "taxa_de_fechamento_entre_encerrados": {
+                      "$ref": "#/components/schemas/Taxa"
+                    },
+                    "ganhos_sobre_leads_da_coorte": {
+                      "$ref": "#/components/schemas/Taxa"
+                    },
+                    "ainda_abertos": {
+                      "$ref": "#/components/schemas/Taxa"
+                    },
+                    "qualificados": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "taxa_de_qualificacao": {
+                      "$ref": "#/components/schemas/Taxa"
+                    }
+                  },
+                  "required": [
+                    "funil_id",
+                    "funil",
+                    "leads",
+                    "ganhos",
+                    "perdidos",
+                    "abertos",
+                    "taxa_de_fechamento_entre_encerrados",
+                    "ganhos_sobre_leads_da_coorte",
+                    "ainda_abertos",
+                    "qualificados",
+                    "taxa_de_qualificacao"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "regua",
+              "funis"
+            ]
+          },
+          "fechamentos_no_periodo": {
+            "type": "object",
+            "properties": {
+              "regua": {
+                "const": "movimento"
+              },
+              "funis": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "funil_id": {
+                      "type": "string"
+                    },
+                    "funil": {
+                      "type": "string"
+                    },
+                    "ganhos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "perdidos": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "taxa_de_fechamento": {
+                      "$ref": "#/components/schemas/Taxa"
+                    }
+                  },
+                  "required": [
+                    "funil_id",
+                    "funil",
+                    "ganhos",
+                    "perdidos",
+                    "taxa_de_fechamento"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "regua",
+              "funis"
+            ]
+          },
+          "tempo_na_etapa": {
+            "type": "object",
+            "properties": {
+              "regua": {
+                "const": "movimento"
+              },
+              "etapas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "funil_id": {
+                      "type": "string"
+                    },
+                    "etapa_id": {
+                      "type": "string"
+                    },
+                    "etapa": {
+                      "type": "string"
+                    },
+                    "saidas": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "mediana_horas": {
+                      "$ref": "#/components/schemas/Medida"
+                    },
+                    "p90_horas": {
+                      "$ref": "#/components/schemas/Medida"
+                    }
+                  },
+                  "required": [
+                    "funil_id",
+                    "etapa_id",
+                    "etapa",
+                    "saidas",
+                    "mediana_horas",
+                    "p90_horas"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "regua",
+              "etapas"
+            ]
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "passagem",
+          "coorte",
+          "fechamentos_no_periodo",
+          "tempo_na_etapa",
+          "avisos"
+        ]
+      },
+      "RespostaDePerdas": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "total_perdidos": {
+            "$ref": "#/components/schemas/Contagem"
+          },
+          "por_categoria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "categoria": {
+                  "type": "string"
+                },
+                "perdidos": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "valor": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "moeda": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "perdidos": {
+                        "$ref": "#/components/schemas/Contagem"
+                      },
+                      "valor_cents": {
+                        "oneOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "$ref": "#/components/schemas/Ausencia"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "moeda",
+                      "perdidos",
+                      "valor_cents"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "categoria",
+                "perdidos",
+                "valor"
+              ]
+            }
+          },
+          "por_motivo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "motivo": {
+                  "type": "string",
+                  "description": "Rótulo cadastrado no funil, código canônico ou 'fora_da_lista'. Texto livre nunca sai."
+                },
+                "categoria": {
+                  "type": "string"
+                },
+                "perdidos": {
+                  "$ref": "#/components/schemas/Contagem"
+                }
+              },
+              "required": [
+                "motivo",
+                "categoria",
+                "perdidos"
+              ]
+            }
+          },
+          "por_etapa_de_origem": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "etapa_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "etapa": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "perdidos": {
+                  "$ref": "#/components/schemas/Contagem"
+                }
+              },
+              "required": [
+                "etapa_id",
+                "etapa",
+                "perdidos"
+              ]
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "total_perdidos",
+          "por_categoria",
+          "por_motivo",
+          "por_etapa_de_origem",
+          "avisos"
+        ]
+      },
+      "RespostaDeTempos": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "conversas": {
+            "$ref": "#/components/schemas/Contagem"
+          },
+          "por_respondente": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "respondente": {
+                  "type": "string",
+                  "enum": [
+                    "ia",
+                    "humano",
+                    "celular",
+                    "automacao",
+                    "sem_resposta"
+                  ]
+                },
+                "conversas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "mediana_segundos": {
+                  "$ref": "#/components/schemas/Medida"
+                },
+                "p90_segundos": {
+                  "$ref": "#/components/schemas/Medida"
+                }
+              },
+              "required": [
+                "respondente",
+                "conversas",
+                "mediana_segundos",
+                "p90_segundos"
+              ]
+            }
+          },
+          "por_hora": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "hora": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23
+                },
+                "conversas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "respondidas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "mediana_segundos": {
+                  "$ref": "#/components/schemas/Medida"
+                }
+              },
+              "required": [
+                "hora",
+                "conversas",
+                "respondidas",
+                "mediana_segundos"
+              ]
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "conversas",
+          "por_respondente",
+          "por_hora",
+          "avisos"
+        ]
+      },
+      "RespostaDeFollowup": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "fluxos": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "fluxo_id": {
+                  "type": "string"
+                },
+                "fluxo": {
+                  "type": "string"
+                },
+                "inscricoes": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "em_andamento": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "concluidas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "canceladas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "com_falha": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "com_desfecho": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "desfechos": {
+                  "type": "object",
+                  "properties": {
+                    "convertidas": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "responderam": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "esgotadas": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "pediram_para_sair": {
+                      "$ref": "#/components/schemas/Contagem"
+                    },
+                    "passaram_para_humano": {
+                      "$ref": "#/components/schemas/Contagem"
+                    }
+                  },
+                  "required": [
+                    "convertidas",
+                    "responderam",
+                    "esgotadas",
+                    "pediram_para_sair",
+                    "passaram_para_humano"
+                  ]
+                },
+                "taxa_de_conversao_entre_com_desfecho": {
+                  "$ref": "#/components/schemas/Taxa"
+                }
+              },
+              "required": [
+                "fluxo_id",
+                "fluxo",
+                "inscricoes",
+                "em_andamento",
+                "concluidas",
+                "canceladas",
+                "com_falha",
+                "com_desfecho",
+                "desfechos",
+                "taxa_de_conversao_entre_com_desfecho"
+              ]
+            }
+          },
+          "fluxos_omitidos": {
+            "type": "integer"
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "fluxos",
+          "fluxos_omitidos",
+          "avisos"
+        ]
+      },
+      "RespostaDePendencias": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "dias_parado": {
+            "type": "integer"
+          },
+          "conversas": {
+            "type": "object",
+            "properties": {
+              "abertas": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "aguardando_resposta": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "faixas_de_espera": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Contagem"
+                }
+              }
+            },
+            "required": [
+              "abertas",
+              "aguardando_resposta",
+              "faixas_de_espera"
+            ]
+          },
+          "leads_por_etapa": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "funil_id": {
+                  "type": "string"
+                },
+                "etapa_id": {
+                  "type": "string"
+                },
+                "etapa": {
+                  "type": "string"
+                },
+                "abertos": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "parados": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "prazo_da_etapa_horas": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "acima_do_prazo": {
+                  "$ref": "#/components/schemas/Contagem"
+                }
+              },
+              "required": [
+                "funil_id",
+                "etapa_id",
+                "abertos",
+                "parados"
+              ]
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "dias_parado",
+          "conversas",
+          "leads_por_etapa",
+          "avisos"
+        ]
+      },
+      "RespostaDeMatriculas": {
+        "type": "object",
+        "properties": {
+          "regua": {
+            "$ref": "#/components/schemas/Regua"
+          },
+          "pre_matriculas": {
+            "$ref": "#/components/schemas/Contagem"
+          },
+          "por_status": {
+            "type": "object",
+            "properties": {
+              "novas": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "em_atendimento": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "matriculas_registradas": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "desistencias": {
+                "$ref": "#/components/schemas/Contagem"
+              }
+            },
+            "required": [
+              "novas",
+              "em_atendimento",
+              "matriculas_registradas",
+              "desistencias"
+            ]
+          },
+          "por_quem_registrou": {
+            "type": "object",
+            "properties": {
+              "agente_de_ia": {
+                "$ref": "#/components/schemas/Contagem"
+              },
+              "equipe": {
+                "$ref": "#/components/schemas/Contagem"
+              }
+            },
+            "required": [
+              "agente_de_ia",
+              "equipe"
+            ]
+          },
+          "matriculas_registradas_manualmente": {
+            "$ref": "#/components/schemas/Contagem",
+            "description": "Marcadas à mão pela equipe. NÃO comprovam pagamento."
+          },
+          "matriculas_pagas": {
+            "$ref": "#/components/schemas/Ausencia",
+            "description": "Sempre inexistente nesta versão (integracao_escolar_inexistente)."
+          },
+          "por_origem_do_lead": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "origem_do_lead": {
+                  "type": "string"
+                },
+                "pre_matriculas": {
+                  "$ref": "#/components/schemas/Contagem"
+                },
+                "matriculas_registradas": {
+                  "$ref": "#/components/schemas/Contagem"
+                }
+              },
+              "required": [
+                "origem_do_lead",
+                "pre_matriculas",
+                "matriculas_registradas"
+              ]
+            }
+          },
+          "observacoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ex.: coorte_imatura, fuso_invalido_usado_padrao, qualificacao_nao_configurada_em_algum_funil, mes_em_curso_ate_o_ultimo_bloco_fechado (0.3.0: mês corrente respondido só até o fim do último bloco fechado; ver regua.ate)."
+          }
+        },
+        "required": [
+          "regua",
+          "pre_matriculas",
+          "por_status",
+          "por_quem_registrou",
+          "matriculas_registradas_manualmente",
+          "matriculas_pagas",
+          "por_origem_do_lead",
+          "observacoes",
+          "avisos"
+        ]
+      },
+      "MotivoDeParametroInvalido": {
+        "type": "string",
+        "enum": [
+          "informe_de_e_ate_juntos",
+          "data_invalida",
+          "janela_nao_canonica",
+          "periodo_futuro",
+          "mes_em_curso_so_em_leads_e_matriculas",
+          "mes_corrente_sem_bloco_fechado",
+          "dias_parado_fora_da_lista"
+        ],
+        "description": "Motivo das recusas próprias da 0.3.0. Os de FORMA (`informe_de_e_ate_juntos`, `data_invalida`, `janela_nao_canonica`, `dias_parado_fora_da_lista`) chegam em `details.problemas[].motivo`, ao lado de `caminho` e `codigo` = `custom`. Os que dependem do RELÓGIO (`periodo_futuro`; `mes_em_curso_so_em_leads_e_matriculas` — mês ainda não encerrado pedido a `/funil`, `/perdas`, `/atendimento/tempos` ou `/followup`; `mes_corrente_sem_bloco_fechado` — mês corrente pedido a `/leads` ou `/matriculas` antes de o primeiro bloco fechar) chegam em `details.motivo`. Data com forma certa e dia inexistente (ex.: `2026-02-30`) sai em `details.problemas[]` com `motivo` = `data_invalida`, possivelmente ao lado de `janela_nao_canonica`; trate a lista de problemas inteira, não só o primeiro."
+      }
+    },
+    "responses": {
+      "ParametroInvalido": {
+        "description": "Parâmetro desconhecido (inclusive os que saíram na 0.3.0), repetido, de organização (`details.motivo = organizacao_vem_da_credencial`), credencial na URL (`auth_in_query_forbidden`), ou janela/limiar fora do contrato 0.3.0 (`motivo` em `#/components/schemas/MotivoDeParametroInvalido`: na forma, em `details.problemas[].motivo`; no relógio, em `details.motivo`).\n",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            },
+            "examples": {
+              "organizacao": {
+                "summary": "Organização pedida por parâmetro",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "The organization is taken from the token and cannot be chosen by parameter.",
+                    "details": {
+                      "parametro": "organization_id",
+                      "motivo": "organizacao_vem_da_credencial"
+                    }
+                  }
+                }
+              },
+              "janela_nao_canonica": {
+                "summary": "Janela que não é um mês do calendário (forma)",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "Invalid query parameters.",
+                    "details": {
+                      "problemas": [
+                        {
+                          "caminho": "de",
+                          "codigo": "custom",
+                          "motivo": "janela_nao_canonica"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "parametro_que_saiu": {
+                "summary": "funil_id em /leads (saiu na 0.3.0)",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "Invalid query parameters.",
+                    "details": {
+                      "problemas": [
+                        {
+                          "caminho": "",
+                          "codigo": "unrecognized_keys"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "mes_em_curso": {
+                "summary": "Mês em curso pedido a /funil (relógio)",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "Invalid query parameters.",
+                    "details": {
+                      "motivo": "mes_em_curso_so_em_leads_e_matriculas"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "NaoAutenticado": {
+        "description": "Token ausente, não reconhecido (`unauthenticated`), expirado (`token_expired`) ou revogado (`token_revoked`).",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Proibido": {
+        "description": "Token de outra finalidade (`token_finalidade_incompativel`), sem o escopo do\nendpoint (`forbidden`) ou requisição sem HTTPS (`https_obrigatorio`).\n",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "LimiteExcedido": {
+        "description": "Cota do token ou da organização esgotada na janela de 60 s, ou teto de falhas de token.",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          },
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "ErroInterno": {
+        "description": "Falha ao consultar a credencial.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "NaoEncontrado": {
+        "description": "Funil inexistente na organização do token (inclusive funil de outra organização). Só em `/funil` e `/pendencias`, os únicos que aceitam `funil_id`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            },
+            "example": {
+              "error": {
+                "code": "not_found",
+                "message": "funil não encontrado"
+              }
+            }
+          }
+        }
+      },
+      "ServicoIndisponivel": {
+        "description": "Falha fechada: cota sem armazenamento (Retry-After 30), consulta acima do teto e cancelada no servidor (60), concorrência esgotada (5) ou banco fora do ar (30). Nunca vira zero e nunca entra no cache.",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            },
+            "examples": {
+              "limite": {
+                "value": {
+                  "error": {
+                    "code": "analytics_limite_indisponivel",
+                    "message": "rate limit store unavailable"
+                  }
+                }
+              },
+              "tempo": {
+                "value": {
+                  "error": {
+                    "code": "analytics_consulta_excedeu_tempo",
+                    "message": "consulta excedeu o tempo; tente um período menor"
+                  }
+                }
+              },
+              "ocupado": {
+                "value": {
+                  "error": {
+                    "code": "analytics_ocupado",
+                    "message": "muitas consultas simultâneas"
+                  }
+                }
+              },
+              "fonte": {
+                "value": {
+                  "error": {
+                    "code": "analytics_fonte_indisponivel",
+                    "message": "fonte de dados indisponível"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "De": {
+        "name": "de",
+        "in": "query",
+        "required": false,
+        "description": "Primeiro dia do mês pedido (`AAAA-MM-01`), no fuso da organização. Só junto com `ate`. Sem os dois: `/leads` e `/matriculas` respondem o mês corrente (até o último bloco fechado; se o mês ainda não tem bloco fechado, o mês anterior); os demais endpoints com período respondem o último mês encerrado. Outra forma → 400 (`motivo` em `MotivoDeParametroInvalido`).",
+        "schema": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-01$"
+        },
+        "example": "2026-11-01"
+      },
+      "Ate": {
+        "name": "ate",
+        "in": "query",
+        "required": false,
+        "description": "Fim EXCLUSIVO: o dia 1 do mês seguinte a `de` (`de=2026-11-01&ate=2026-12-01`). Qualquer outro valor → 400 `janela_nao_canonica`. Não há período de vários meses: peça um mês por vez e some só o que veio à mostra.",
+        "schema": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-01$"
+        },
+        "example": "2026-12-01"
+      },
+      "Granularidade": {
+        "name": "granularidade",
+        "in": "query",
+        "required": false,
+        "description": "`total` (sem série; `serie` = null) ou `quinzena` (uma linha por bloco FECHADO do mês, com `periodo` = primeiro dia e `fim` = dia seguinte ao último; os blocos são os de `FRONTEIRAS_DOS_BLOCOS`). `dia`, `semana` e `mes` saíram na 0.3.0.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "total",
+            "quinzena"
+          ],
+          "default": "total"
+        }
+      },
+      "AgruparPor": {
+        "name": "agrupar_por",
+        "in": "query",
+        "required": false,
+        "description": "Lista fechada. `anuncio` e `campanha` aguardam a validação R1 (respondem indisponível). `funil` saiu na 0.3.0: o recorte por funil é do `/funil`.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "origem",
+            "anuncio",
+            "campanha"
+          ]
+        }
+      },
+      "FunilId": {
+        "name": "funil_id",
+        "in": "query",
+        "required": false,
+        "description": "Funil da organização do token; inexistente ou de outra organização → 404. Em `/funil` (0.3.0) RECORTA a resposta da organização inteira — mesma supressão, nunca uma própria. Aceito só em `/funil` e `/pendencias`.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "DiasParado": {
+        "name": "dias_parado",
+        "in": "query",
+        "required": false,
+        "description": "Limiar de \"parado\", da lista fixa (0.3.0). Fora da lista → 400 com `motivo` = `dias_parado_fora_da_lista`. Fixo de propósito: limiares vizinhos isolariam poucos leads pela diferença.",
+        "schema": {
+          "type": "integer",
+          "enum": [
+            7,
+            14,
+            30,
+            60,
+            90
+          ],
+          "default": 7
+        }
+      }
+    }
+  },
+  "x-planejados": [
+    {
+      "caminho": "/atendentes",
+      "fase": 3,
+      "escopo": "analytics:atendentes",
+      "resumo": "Desempenho por atendente, com pseudônimo HMAC (D6)."
+    },
+    {
+      "caminho": "/recuperacao",
+      "fase": 4,
+      "escopo": "analytics:funil",
+      "resumo": "Oportunidades de recuperação; lista individual pseudonimizada só com nova autorização (D7, D8)."
+    }
+  ],
+  "x-indisponiveis": [
+    {
+      "capacidade": "atribuição por anúncio para uso real",
+      "motivo": "Aguarda a validação R1; o contrato e o cálculo existem, a liberação é mudança de código."
+    },
+    {
+      "capacidade": "/objecoes",
+      "motivo": "Objeções existem só como texto livre do modelo; depende da fase de análise de conversas."
+    },
+    {
+      "capacidade": "matrícula paga",
+      "motivo": "O sistema escolar ainda não informa matrícula e pagamento ao CRM (D9)."
+    },
+    {
+      "capacidade": "/recuperacao (lista individual pseudonimizada)",
+      "motivo": "Só na fase 4 e mediante nova autorização (D8)."
+    }
+  ],
+  "x-requisitos-futuros": [
+    "Validação R1 (cobertura de ad_id e ctwa_clid nos leads meta_ads) antes de liberar a atribuição por anúncio.",
+    "Paginação por cursor assinado (HMAC, amarrado a organização, endpoint, filtros e validade), se alguma lista deixar de ter teto fixo.",
+    "Pseudônimo de atendente com HMAC de 256 bits, separado por finalidade e organização, e rotação de segredo.",
+    "Restrição opcional da credencial por IP de origem (D3), com coluna própria em api_tokens.",
+    "EXPLAIN ANALYZE numa cópia restaurada do banco de produção (nunca na produção) antes do deploy."
+  ]
+}

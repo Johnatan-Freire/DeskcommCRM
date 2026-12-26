@@ -5448,6 +5448,32 @@ export const DICIONARIO: Traducoes = {
     es: "La integración puede enviar en nombre de un asesor",
   },
   "Ler o log de auditoria": { es: "Leer el registro de auditoría" },
+  // DSK-INT-02: escopos sem efeito marcados e grupo da API Analytics.
+  "sem efeito": { es: "sin efecto" },
+  "Nenhuma rota cobra este escopo: ele não restringe nem concede nada.": {
+    es: "Ninguna ruta exige este alcance: no restringe ni concede nada.",
+  },
+  "Analytics (somente leitura de números agregados)": {
+    es: "Analytics (solo lectura de números agregados)",
+  },
+  "Token de analytics não pode ter outros escopos e expira em até 90 dias.": {
+    es: "Un token de analytics no puede tener otros alcances y vence en hasta 90 días.",
+  },
+  "Números agregados de leads por período e origem": {
+    es: "Números agregados de leads por período y origen",
+  },
+  "Números agregados do funil, fechamento e perdas": {
+    es: "Números agregados del embudo, cierres y pérdidas",
+  },
+  "Tempos de resposta, pendências e follow-up, agregados": {
+    es: "Tiempos de respuesta, pendientes y seguimiento, agregados",
+  },
+  "Leads e matrículas registradas por anúncio e campanha, agregados": {
+    es: "Leads y matrículas registradas por anuncio y campaña, agregados",
+  },
+  "Desempenho por atendente, com atendente pseudonimizado": {
+    es: "Desempeño por agente, con el agente seudonimizado",
+  },
   // ─── Configurações: Distribuição de atendimento ───
   "Distribuição de atendimento salva.": { es: "Distribución de atención guardada." },
   "Não consegui salvar.": { es: "No pude guardar." },

@@ -1,0 +1,306 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "movimento",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-23.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "conversao_por_etapa",
+        "taxa_de_qualificacao",
+        "taxa_de_fechamento",
+        "taxa_de_perda",
+        "tempo_em_cada_etapa"
+      ]
+    },
+    "passagem": {
+      "regua": "movimento",
+      "funis": [
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "funil": "Comercial",
+          "etapas": [
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+              "etapa": "Novo",
+              "posicao": 1,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+              "entraram": 20,
+              "passaram": 14,
+              "taxa_de_passagem": {
+                "valor": 0.7,
+                "n": 20
+              },
+              "desvios": 0,
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+              "etapa": "Qualificado",
+              "posicao": 2,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+              "entraram": 14,
+              "passaram": 13,
+              "taxa_de_passagem": {
+                "valor": 0.9286,
+                "n": 14
+              },
+              "desvios": {
+                "valor": null,
+                "disponibilidade": "suprimido",
+                "motivo": "protecao_de_amostra"
+              },
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+              "etapa": "Proposta",
+              "posicao": 3,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+              "entraram": 13,
+              "passaram": 6,
+              "taxa_de_passagem": {
+                "valor": 0.4615,
+                "n": 13
+              },
+              "desvios": 6,
+              "saidas_sem_entrada_na_janela": {
+                "valor": null,
+                "disponibilidade": "suprimido",
+                "motivo": "protecao_de_amostra"
+              }
+            },
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a4",
+              "etapa": "Ganho",
+              "posicao": 4,
+              "proxima_etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+              "entraram": 7,
+              "passaram": 0,
+              "taxa_de_passagem": {
+                "valor": 0,
+                "n": 7
+              },
+              "desvios": 0,
+              "saidas_sem_entrada_na_janela": 0
+            },
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+              "etapa": "Perdido",
+              "posicao": 5,
+              "proxima_etapa_id": null,
+              "entraram": 6,
+              "passaram": 0,
+              "taxa_de_passagem": {
+                "valor": null,
+                "disponibilidade": "nao_aplicavel",
+                "motivo": "denominador_zero"
+              },
+              "desvios": {
+                "valor": null,
+                "disponibilidade": "suprimido",
+                "motivo": "protecao_de_amostra"
+              },
+              "saidas_sem_entrada_na_janela": 0
+            }
+          ]
+        },
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+          "funil": "Secundario",
+          "etapas": [
+            {
+              "etapa_id": "0a000000-0000-4000-8000-0000000000c1",
+              "etapa": "Entrada",
+              "posicao": 1,
+              "proxima_etapa_id": null,
+              "entraram": {
+                "valor": null,
+                "disponibilidade": "suprimido",
+                "motivo": "protecao_de_amostra"
+              },
+              "passaram": 0,
+              "taxa_de_passagem": {
+                "valor": null,
+                "disponibilidade": "nao_aplicavel",
+                "motivo": "denominador_zero"
+              },
+              "desvios": 0,
+              "saidas_sem_entrada_na_janela": 0
+            }
+          ]
+        }
+      ]
+    },
+    "coorte": {
+      "regua": "coorte",
+      "funis": [
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "funil": "Comercial",
+          "leads": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "ganhos": 6,
+          "perdidos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "abertos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "taxa_de_fechamento_entre_encerrados": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "ganhos_sobre_leads_da_coorte": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "ainda_abertos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "qualificados": 14,
+          "taxa_de_qualificacao": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          }
+        },
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f2",
+          "funil": "Secundario",
+          "leads": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "ganhos": 0,
+          "perdidos": 0,
+          "abertos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "taxa_de_fechamento_entre_encerrados": {
+            "valor": null,
+            "disponibilidade": "nao_aplicavel",
+            "motivo": "denominador_zero"
+          },
+          "ganhos_sobre_leads_da_coorte": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "ainda_abertos": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "qualificados": {
+            "valor": null,
+            "disponibilidade": "indisponivel",
+            "motivo": "configuracao_ausente"
+          },
+          "taxa_de_qualificacao": {
+            "valor": null,
+            "disponibilidade": "indisponivel",
+            "motivo": "configuracao_ausente"
+          }
+        }
+      ]
+    },
+    "fechamentos_no_periodo": {
+      "regua": "movimento",
+      "funis": [
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "funil": "Comercial",
+          "ganhos": 9,
+          "perdidos": 5,
+          "taxa_de_fechamento": {
+            "valor": 0.6429,
+            "n": 14
+          }
+        }
+      ]
+    },
+    "tempo_na_etapa": {
+      "regua": "movimento",
+      "etapas": [
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a1",
+          "etapa": "Novo",
+          "saidas": 14,
+          "mediana_horas": 40.6,
+          "p90_horas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          }
+        },
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a2",
+          "etapa": "Qualificado",
+          "saidas": 13,
+          "mediana_horas": 72,
+          "p90_horas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          }
+        },
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a3",
+          "etapa": "Proposta",
+          "saidas": 15,
+          "mediana_horas": 291,
+          "p90_horas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          }
+        },
+        {
+          "funil_id": "0a000000-0000-4000-8000-0000000000f1",
+          "etapa_id": "0a000000-0000-4000-8000-0000000000a5",
+          "etapa": "Perdido",
+          "saidas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "mediana_horas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          },
+          "p90_horas": {
+            "valor": null,
+            "disponibilidade": "suprimido",
+            "motivo": "protecao_de_amostra"
+          }
+        }
+      ]
+    },
+    "avisos": [
+      "coorte_imatura",
+      "qualificacao_nao_configurada_em_algum_funil"
+    ]
+  }
+}

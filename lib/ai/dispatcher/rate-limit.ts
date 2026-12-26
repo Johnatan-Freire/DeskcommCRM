@@ -215,3 +215,19 @@ export async function peekRateLimit(bucket: string, windowSec: number): Promise<
     return emMemoria();
   }
 }
+
+/**
+ * O MESMO cliente Redis deste módulo, SEM o fallback em memória.
+ *
+ * Existe para quem precisa de política própria diante do Redis fora do ar — a
+ * API Analytics (`lib/analytics/armazem.ts`) falha FECHADA com 503, enquanto o
+ * resto do produto segue com o contador por processo de `checkRateLimit`. Nada
+ * aqui muda o comportamento das funções acima: é só a porta para o cliente já
+ * configurado (forma do valor conferida, `retry: false`), em vez de uma segunda
+ * leitura das mesmas variáveis em outro arquivo.
+ *
+ * `null` = configuração ausente ou inválida; quem chama decide o que fazer.
+ */
+export function redisCompartilhado(): Redis | null {
+  return getRedis();
+}

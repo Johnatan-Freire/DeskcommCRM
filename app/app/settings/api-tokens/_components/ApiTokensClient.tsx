@@ -32,6 +32,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
+import {
+  PRAZO_MAXIMO_DO_TOKEN_DE_ANALYTICS_DIAS,
+  ehEscopoDeAnalytics,
+  escopoTemEfeito,
+} from "@/lib/auth/escopos-de-token";
 
 /**
  * `mcp:read`/`mcp:write` faltavam nesta lista, e sem eles NENHUMA ferramenta
@@ -60,15 +65,26 @@ const SCOPES: { id: string; label: string }[] = [
   // novo marcando esta caixa. O rótulo diz o poder inteiro de propósito.
   { id: "config:read", label: "Ler a configuração do agente de IA (exige papel de administrador)" },
   { id: "config:write", label: "Editar, testar, PUBLICAR, PAUSAR, DESLIGAR e ARQUIVAR o agente de IA que atende seus clientes (exige papel de administrador)" },
-  { id: "contacts:read", label: "Ler contatos" },
-  { id: "contacts:write", label: "Criar e editar contatos" },
-  { id: "leads:read", label: "Ler leads" },
-  { id: "leads:write", label: "Criar e editar leads" },
-  { id: "messages:read", label: "Ler mensagens" },
-  { id: "messages:write", label: "Enviar mensagens" },
+  // DSK-INT-02: `contacts:*`, `leads:*`, `messages:read|write` e `audit:read`
+  // SAÍRAM desta lista — nenhuma rota os cobra, e marcá-los dava a impressão de
+  // um token restrito que não era. A emissão os recusa com o nome
+  // (`lib/auth/escopos-de-token.ts`); tokens antigos que os têm seguem valendo
+  // o mesmo de antes, e a tabela abaixo os marca "sem efeito".
   // #1613: sem esta linha o escopo existia na rota e ninguém conseguia concedê-lo.
   { id: "messages:on_behalf", label: "Integração pode enviar em nome de um atendente" },
-  { id: "audit:read", label: "Ler o log de auditoria" },
+];
+
+/**
+ * Escopos da API Analytics (`/api/v1/analytics/*`). Um token com qualquer um
+ * deles só lê números agregados: não abre o MCP, não envia mensagem, não mexe
+ * em lead nem lê contato. Não se misturam com os de cima e valem até 90 dias.
+ */
+const SCOPES_ANALYTICS: { id: string; label: string }[] = [
+  { id: "analytics:leads", label: "Números agregados de leads por período e origem" },
+  { id: "analytics:funil", label: "Números agregados do funil, fechamento e perdas" },
+  { id: "analytics:atendimento", label: "Tempos de resposta, pendências e follow-up, agregados" },
+  { id: "analytics:atribuicao", label: "Leads e matrículas registradas por anúncio e campanha, agregados" },
+  { id: "analytics:atendentes", label: "Desempenho por atendente, com atendente pseudonimizado" },
 ];
 
 export function ApiTokensClient() {
@@ -112,6 +128,30 @@ export function ApiTokensClient() {
     setScopes((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
+  // Analytics e o resto não se misturam: a emissão recusa (422), e a tela
+  // desabilita o grupo oposto para a pessoa não descobrir isso pelo erro.
+  const temAnalytics = scopes.some(ehEscopoDeAnalytics);
+  const temOutros = scopes.some((s) => !ehEscopoDeAnalytics(s));
+  const prazoMaximo = temAnalytics ? PRAZO_MAXIMO_DO_TOKEN_DE_ANALYTICS_DIAS : 365;
+
+  const botaoDeEscopo = (s: { id: string; label: string }, desabilitado: boolean) => (
+    <button
+      type="button"
+      key={s.id}
+      onClick={() => toggleScope(s.id)}
+      disabled={desabilitado}
+      title={t(s.label)}
+      aria-label={`${s.id} — ${t(s.label)}`}
+      aria-pressed={scopes.includes(s.id)}
+      className={`rounded-md border px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+        scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
+      }`}
+    >
+      {s.id}
+      <span className="ml-1 text-muted-foreground">· {t(s.label)}</span>
+    </button>
+  );
+
   return (
     <>
       <div className="flex sm:justify-end">
@@ -146,11 +186,22 @@ export function ApiTokensClient() {
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
-                      {tok.scopes.map((s) => (
-                        <Badge key={s} variant="secondary" className="text-xs">
-                          {s}
-                        </Badge>
-                      ))}
+                      {tok.scopes.map((s) =>
+                        escopoTemEfeito(s) ? (
+                          <Badge key={s} variant="secondary" className="text-xs">
+                            {s}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            key={s}
+                            variant="outline"
+                            className="text-xs text-muted-foreground line-through"
+                            title={t("Nenhuma rota cobra este escopo: ele não restringe nem concede nada.")}
+                          >
+                            {s} · {t("sem efeito")}
+                          </Badge>
+                        ),
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -209,21 +260,16 @@ export function ApiTokensClient() {
             <div className="space-y-2">
               <Label>{t("Escopos")}</Label>
               <div className="flex flex-wrap gap-2">
-                {SCOPES.map((s) => (
-                  <button
-                    type="button"
-                    key={s.id}
-                    onClick={() => toggleScope(s.id)}
-                    title={t(s.label)}
-                    aria-label={`${s.id} — ${t(s.label)}`}
-                    className={`rounded-md border px-2 py-1 text-xs ${
-                      scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
-                    }`}
-                  >
-                    {s.id}
-                    <span className="ml-1 text-muted-foreground">· {t(s.label)}</span>
-                  </button>
-                ))}
+                {SCOPES.map((s) => botaoDeEscopo(s, temAnalytics))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>{t("Analytics (somente leitura de números agregados)")}</Label>
+              <p className="text-xs text-muted-foreground">
+                {t("Token de analytics não pode ter outros escopos e expira em até 90 dias.")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SCOPES_ANALYTICS.map((s) => botaoDeEscopo(s, temOutros))}
               </div>
             </div>
             <div className="space-y-2">
@@ -232,10 +278,10 @@ export function ApiTokensClient() {
                 id="t-exp"
                 type="number"
                 min={1}
-                max={365}
+                max={prazoMaximo}
                 value={expiresInDays}
                 onChange={(e) => setExpiresInDays(e.target.value)}
-                placeholder="365"
+                placeholder={String(prazoMaximo)}
               />
             </div>
             <DialogFooter>

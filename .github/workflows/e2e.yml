@@ -1080,6 +1080,7 @@ jobs:
 
       SPECS_PARTE_5: >-
         inbox-busca-e-filtros-dizem-a-verdade.spec.ts
+        api-tokens-analytics.spec.ts
         importacao-historico-whatsapp.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts

@@ -177,6 +177,31 @@ const schema = z.object({
    * (issue #192). Vigiado por `tests/unit/env-ddl-fora-do-app.test.ts`.
    */
   SUPABASE_DB_ADMIN_URL: z.string().optional().default(""),
+  /**
+   * A conexão da API Analytics (`lib/analytics/banco.ts`): o papel
+   * `analytics_executor` da migration 8008, que só executa as oito funções
+   * agregadoras e não lê tabela nenhuma. Opcional — vazia, só os endpoints
+   * `/api/v1/analytics/*` respondem 503; o resto do CRM não usa. NUNCA aponte
+   * para o dono do banco nem para `SUPABASE_DB_URL`: o pool confere a identidade
+   * e recusa papel que lê tabelas. Fica só no servidor; nenhum consumidor da API
+   * a recebe.
+   */
+  ANALYTICS_DB_URL: z.string().optional().default(""),
+  /**
+   * Desde que mês (`AAAA-MM`) a API Analytics publica recortes parciais do mês
+   * em curso (contrato 0.3.0, `lib/analytics/janela-canonica.ts`). Meses que
+   * fecharam ANTES dele nunca tiveram recorte parcial publicado, e o auditor de
+   * inferência entre consultas só considera o mês inteiro para eles. Vazia ou
+   * inválida = sem marco: todo mês é tratado como se os recortes parciais
+   * tivessem saído — mais supressão, nunca menos.
+   *
+   * `z.string()` E JAMAIS regex aqui, pelo mesmo motivo de `AI_BUDGET_ENFORCEMENT`:
+   * o `safeParse` deste arquivo LANÇA quando o schema recusa, e isso derruba o
+   * app inteiro por um erro de digitação numa chave opcional de UM endpoint. A
+   * forma (`^\d{4}-(0[1-9]|1[0-2])$`) é conferida em `lerMarcoDosPassos`, que
+   * resolve lixo para o lado seguro (conservador).
+   */
+  ANALYTICS_PASSOS_DESDE: z.string().optional().default(""),
 
   // WAHA
   WAHA_API_BASE_URL: required("WAHA_API_BASE_URL"),

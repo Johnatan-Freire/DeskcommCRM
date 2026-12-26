@@ -1,0 +1,360 @@
+{
+  "data": {
+    "regua": {
+      "tipo": "coorte",
+      "de": "2026-11-01",
+      "ate": "2026-12-01",
+      "fuso": "America/Sao_Paulo",
+      "medido_em": "2026-12-16T12:00:00.000Z",
+      "versao_definicoes": "2026-12-23.2",
+      "k_minimo": 5,
+      "indicadores": [
+        "tempo_de_primeira_resposta"
+      ]
+    },
+    "conversas": 7,
+    "por_respondente": [
+      {
+        "respondente": "humano",
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "p90_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "respondente": "ia",
+        "conversas": 5,
+        "mediana_segundos": 90,
+        "p90_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "respondente": "sem_resposta",
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        },
+        "p90_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      }
+    ],
+    "por_hora": [
+      {
+        "hora": 0,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 1,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 2,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 3,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 4,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 5,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 6,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 7,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 8,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 9,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 10,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 11,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 12,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 13,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 14,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 15,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 16,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        }
+      },
+      {
+        "hora": 17,
+        "conversas": {
+          "valor": null,
+          "disponibilidade": "suprimido",
+          "motivo": "protecao_de_amostra"
+        },
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 18,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 19,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 20,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 21,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 22,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      },
+      {
+        "hora": 23,
+        "conversas": 0,
+        "respondidas": 0,
+        "mediana_segundos": {
+          "valor": null,
+          "disponibilidade": "nao_aplicavel",
+          "motivo": "denominador_zero"
+        }
+      }
+    ],
+    "avisos": []
+  }
+}

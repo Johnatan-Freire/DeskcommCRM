@@ -463,6 +463,26 @@ export const pipelineConfigPatchSchema = z.object({
    * válido: um número escrito aqui e outro lá divergiriam no primeiro ajuste.
    */
   ocultar_encerrados_dias: z.number().int().min(0).max(DIAS_MAXIMO_DO_RECORTE).optional(),
+  /**
+   * A ETAPA DE QUALIFICAÇÃO do funil (decisão D4 do DSK-INT-02) — a régua da
+   * "taxa de qualificação" da API Analytics (`fn_analytics_funil`).
+   *
+   * Por ID e nunca por NOME: renomear "Qualificado" para "Interessado" não pode
+   * mudar o indicador, e dois funis podem chamar de "qualificado" coisas
+   * diferentes. Um lead conta como qualificado quando ocupa (agora ou em
+   * qualquer momento do histórico de etapas) esta etapa ou uma etapa de
+   * posição maior que não seja de perda, ou quando foi ganho.
+   *
+   * Ausente ou `stage_id: null` = NÃO CONFIGURADO, e a API responde a ausência
+   * explícita `configuracao_ausente` em vez de uma taxa inventada. Como em
+   * `entrada_do_inbox`, o `z.uuid()` diz a forma; quem confere que a etapa
+   * existe, é deste funil, desta organização e não é de perda é a função SQL.
+   */
+  qualificacao: z
+    .object({
+      stage_id: z.uuid().nullable(),
+    })
+    .optional(),
 });
 export type PipelineConfigPatch = z.infer<typeof pipelineConfigPatchSchema>;
 
