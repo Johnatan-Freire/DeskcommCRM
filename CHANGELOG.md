@@ -8,6 +8,193 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.1.0] — 2026-12-26
+
+### Adicionado
+
+- **Token de leitura para análise comercial, separado dos tokens de integração** Em Configurações › Tokens de API dá para emitir um token só de análise
+  (escopos `analytics:*`), que vale no máximo 90 dias e não abre nenhuma outra
+  rota do CRM — nem as do MCP, nem as de contatos, mensagens ou agentes. Nesta
+  versão ele lê apenas a saúde da API e o catálogo de definições dos indicadores;
+  os números em si chegam numa versão seguinte. A tela deixou de oferecer escopos
+  que nunca concederam nada (`contacts:*`, `leads:*`, `messages:read/write`,
+  `audit:read`); tokens que já os tinham continuam funcionando como antes e a
+  tabela os mostra marcados "sem efeito". Criar token novo com eles passa a ser
+  recusado com uma explicação.
+
+- **A API de análise comercial passa a entregar os indicadores agregados** O token de análise (escopos `analytics:*`) agora lê sete indicadores agregados
+  da própria organização: leads por período e origem, passagem entre etapas do
+  funil, motivos de perda, tempo até a primeira resposta, follow-ups por desfecho,
+  conversas e leads parados, e pré-matrículas. Nenhuma resposta traz nome,
+  telefone, e-mail, texto de mensagem ou identificador de pessoa, e números
+  pequenos (de 1 a 4) aparecem ocultos. Cada número vem com a régua usada, que o
+  catálogo `/definicoes` explica. A atribuição por anúncio ainda não está liberada
+  e a matrícula paga não existe nesta versão: as duas respostas dizem isso em vez
+  de mostrar um número. A taxa de qualificação depende de uma etapa de
+  qualificação definida em cada funil; enquanto ela não estiver definida, o
+  indicador aparece como não configurado (nesta versão ainda não há tela para
+  escolhê-la).
+
+  Para ligar a API, quem opera a instalação ativa o acesso próprio dela no banco
+  (`alter role analytics_executor login password '…'`) e preenche
+  `ANALYTICS_DB_URL` com esse acesso. Ele só executa os cálculos de análise e
+  não lê tabela nenhuma; enquanto a variável estiver vazia, só os endpoints de
+  análise respondem indisponível, e o resto do CRM segue igual.
+
+- **A API de análise comercial também protege números pequenos entre consultas** Os indicadores da API de análise já escondiam números de 1 a 4 dentro de cada
+  resposta. Faltava a proteção entre respostas: duas consultas com períodos
+  quase iguais permitiam descobrir, pela diferença, um número que cada resposta
+  sozinha escondia. Agora cada consulta cobre exatamente um mês do calendário.
+  O mês em curso sai só em `/leads` e `/matriculas`, e só até o fim da última
+  quinzena encerrada. Os demais indicadores respondem apenas meses já
+  encerrados. Antes de mostrar um número, a API confere tudo o que já publicou
+  daquele mês e esconde o que a diferença revelaria. Um número escondido aparece
+  como "suprimido", nunca como zero.
+
+  Quem opera a instalação não precisa fazer nada. Há uma chave opcional,
+  `ANALYTICS_PASSOS_DESDE` (formato `AAAA-MM`), com o mês em que a API foi
+  ligada com dados reais. Vazia, a API esconde um pouco mais nos meses
+  anteriores, nunca menos. Quem já integrava com a versão de teste do contrato
+  (0.2.0) precisa ajustar as chamadas: o guia do consumidor, em
+  `docs/specs/analytics-v1-guia-do-consumidor.md`, explica a migração.
+
+  A credencial do banco usada pela API (`ANALYTICS_DB_URL`) agora chega só ao
+  processo `app`. O `worker` e o `voice-agent` recebem a chave vazia, mesmo
+  que ela esteja preenchida no `.env`.
+
+- **O funil de entrada escolhe em que etapa a conversa nova do Inbox vira card** Até aqui, a conversa nova do Inbox virava card sempre na primeira etapa aberta do funil padrão, e separar quem *chegou* de quem *está sendo atendido* dependia de arrastar o card à mão. Agora, em **Configurações › Funis**, a edição do funil de entrada (o marcado como padrão, e também o funil de clientes) tem **Novas conversas do Inbox entram em…**, com as etapas abertas daquele funil (nem arquivada, nem ganho, nem perdido) e o item **Primeira etapa do funil (padrão)**.
+
+  Quem não mexe em nada continua igual: sem escolha, o card nasce na primeira etapa, como sempre. Se a etapa escolhida deixar de valer — arquivada, apagada ou fechada —, o card **não deixa de nascer**: ele cai na primeira etapa, a tela do funil mostra um aviso dizendo isso e o servidor registra no log. Voltar ao padrão não esquece a etapa escolhida, então religar é um clique.
+
+  Não é preciso mexer em nada na VPS: o ajuste mora nas configurações do funil e não há mudança de banco. Contribuição de @webtecnica (#3250, issue #3011).
+
+- **O agente pode ser obrigado a consultar a base antes de responder** Até aqui quem decidia chamar a busca da base de conhecimento era o modelo, a cada mensagem: com material marcado, o agente podia responder de memória sobre preço, prazo e política que estavam escritos no acervo. A tela do agente ganhou a opção «Consultar a base sempre antes de responder» (na seção do material que ele consulta, para agente já salvo). Ligada, o sistema consulta a base com a última mensagem do cliente ANTES de chamar o modelo, em todo turno, e leva os trechos encontrados para o prompt — a resposta passa a sair do material, e as citações chegam à conversa como chegariam de uma busca feita pelo próprio modelo. Sem trecho encontrado, ou com a busca fora do ar, o agente é instruído a dizer que vai confirmar em vez de completar de memória. A opção nasce desligada e é por agente: custa uma busca por mensagem. A ferramenta de busca continua disponível para o modelo refinar a consulta. Agente sem material marcado não consulta nada.
+
+  Porte do upstream #5727 (contribuição de @webtecnica, #4358), adaptado ao fork sem o modo de leitura direta.
+
+- **A busca do Inbox encontra o texto de qualquer mensagem da conversa** Antes, a busca do Inbox olhava o nome e o telefone do contato e só a última mensagem de cada conversa. Uma palavra dita no começo de uma conversa longa não aparecia.
+
+  Agora a busca também procura no texto de todas as mensagens. A conversa encontrada aparece na lista com a linha "Em mensagem anterior" e o trecho que casou, com a palavra em destaque. Ao clicar, a conversa abre com a busca interna já no termo. O campo de busca passa a dizer "Buscar por nome, telefone ou texto das mensagens…".
+
+  A busca respeita o que cada pessoa pode ver: um atendente não encontra pelo texto uma conversa que não consegue abrir. Mensagens ocultas, revogadas e anonimizadas ficam de fora.
+
+  Limites desta versão:
+
+  - cada busca traz no máximo 40 conversas encontradas pelo texto das mensagens (as de mensagem mais recente);
+  - o termo precisa ter ao menos uma palavra de 3 letras para procurar no texto das mensagens;
+  - anexos e áudios transcritos não entram;
+  - no texto das mensagens a busca ainda diferencia acento ("orcamento" não acha "orçamento").
+
+  Na atualização, o índice novo trava a gravação de mensagens por alguns segundos enquanto é criado (cerca de 2 segundos para cada 200 mil mensagens).
+
+  Crédito: @webtecnica (#4449, issue #1355).
+
+- **Materiais do agente — o agente de IA envia vídeo, imagem e PDF na conversa** Nova tela em **IA › Ensinar o agente › Materiais do agente**. Nela a equipe
+  sobe vídeos (MP4), imagens (JPEG ou PNG) e PDFs de até 16 MB, que é o limite do
+  WhatsApp para vídeo. Para cada material, escreve em que situação ele deve ser
+  enviado. Por exemplo: "quando o lead demonstrar interesse em Informática Básica
+  ou pedir para saber como é o curso".
+
+  O agente lê essas instruções junto com o resto do que sabe e, quando a conversa
+  chega naquela situação, envia o material com uma mensagem de legenda. O vídeo
+  toca dentro do WhatsApp; não é um link.
+
+  - **Sem repetição:** o mesmo material não é enviado duas vezes na mesma
+    conversa. Quem garante isso é o sistema, não o prompt.
+  - **Por agente:** cada material pode valer para todos os agentes ou só para os
+    escolhidos.
+  - **Desativar e remover:** desativar tira o material do atendimento sem apagá-lo.
+    Remover apaga o arquivo; o que já foi enviado nas conversas continua lá.
+  - **Botão Testar:** mostra qual material seria enviado, sem enviar nada.
+  - **Arquivo que falha:** se o arquivo não puder ser anexado, o texto sai mesmo
+    assim, e o agente é avisado para não dizer que mandou.
+
+  Não é preciso mexer em nada na VPS: a atualização cria a tabela e o espaço de
+  armazenamento privado dos materiais.
+
+- **O registro de cada resposta do agente passa a ser apagado depois de 90 dias** Cada resposta do agente grava um registro técnico: qual versão do prompt
+  respondeu, quais ferramentas usou, quanto custou e quanto demorou. Esse registro
+  não tinha prazo e crescia para sempre. Agora a limpeza diária apaga o que tem
+  mais de 90 dias. O texto das mensagens não fica nesse registro e não é afetado.
+
+  O prazo muda com `TURN_TRACE_RETENTION_DAYS` no `.env` (mínimo de 30 dias).
+  Quem não mexer fica com 90 dias, sem editar nada.
+
+- **A versão do WhatsApp Web que o WAHA anuncia pode ser trocada pelo .env, sem editar o compose** Em 1º de dezembro de 2026 o WhatsApp passou a recusar a versão do WhatsApp Web
+  que vem embutida na imagem do WAHA usada pelo CRM. O sintoma é a conexão do
+  número parada em falha ("Connection Failure", 405 `client_too_old`), sem QR
+  para ler. A imagem do WAHA já aceitava uma versão mais nova por variável de
+  ambiente, mas o compose não a repassava, e o único jeito de consertar era
+  editar o arquivo na mão, coisa que a próxima atualização desfaz.
+
+  Agora o `.env` tem duas variáveis novas, que vêm vazias e não mudam nada
+  enquanto ficarem assim: `WAHA_NOWEB_WA_VERSION` e
+  `WAHA_NOWEB_WA_VERSION_FORCE`. Quando o WhatsApp recusar a versão embutida,
+  abra https://web.whatsapp.com/sw.js, copie o número de `client_revision` e
+  ponha `WAHA_NOWEB_WA_VERSION=2.3000.<esse número>` no `.env`. Depois recrie só
+  o contêiner do WAHA, com os mesmos arquivos de compose que você usa no `up -d`
+  de sempre. O WAHA só usa o valor se ele for mais novo que o embutido; `true` em
+  `WAHA_NOWEB_WA_VERSION_FORCE` força o uso mesmo assim.
+
+  Contribuição de @lebaneseforas-byte.
+
+### Corrigido
+
+- **Integração seletiva do upstream até a v1.108, com as correções que a instalação nova precisava** Este fork recebeu, de forma seletiva, as correções e os recursos do projeto original entre a v1.80
+  e a v1.108. Os fragmentos de cada mudança trazida estão ao lado deste. Este fragmento descreve só o
+  que a própria integração acrescentou:
+
+  - **Instalação do zero:** passa a aplicar o banco inteiro sem erro. Antes, ela parava em blocos
+    trazidos sem a migration correspondente e em colunas que este schema não tem.
+  - **Anonimização LGPD:** volta a funcionar com a marca de apagamento. A marca cobre o telefone
+    principal e o identificador do WhatsApp.
+  - **Histórico importado:** não altera a atividade dos negócios.
+  - **Tabelas próprias deste fork:** avisos temporários, feriados de atendimento, configuração do
+    sistema escolar e pré-matrículas recebem permissão explícita. Desde 30/10/2026 a Supabase não
+    concede permissão automática a tabela nova (migration 8001).
+  - **Envio de mensagem com `media_url`:** recusa endereço interno do servidor, como metadata da
+    nuvem, serviço interno ou loopback.
+  - **Dependências:** saem as vulnerabilidades críticas e altas apontadas pelo `pnpm audit`.
+
+  Nenhuma configuração precisa ser feita. Depois de atualizar, confira que o número do WhatsApp foi
+  liberado da trava de número novo. Se não foi, libere-o na Central.
+
+- **O agente responde a quem manda várias mensagens seguidas** Quando o cliente mandava uma mensagem e, em poucos segundos, mais uma ou duas,
+  o sistema juntava todas num único turno de resposta, como deve. Só que esse
+  turno, na hora de rodar, via as mensagens mais novas, concluía que outro turno
+  cuidaria delas e se descartava. Nenhum outro existia: a conversa ficava sem
+  resposta, sem erro e sem aviso na Central.
+
+  Agora o turno sabe quais mensagens vieram junto com ele e responde ao lote
+  inteiro. Uma mensagem que chega depois, com turno próprio, ou uma resposta da
+  equipe continuam fazendo o turno antigo dar lugar, como antes. Nada muda para
+  quem usa: sem tela nova, sem configuração e sem migração de dados.
+
+- **Instalação nova usa o WAHA 2026.11.1, que volta a mostrar o QR Code** Com o WAHA 2026.7.2, o padrão até aqui, a conexão de um número novo por QR Code ficava parada em "Conectando…" e o QR nunca aparecia. A 2026.11.1, a mesma versão que o projeto original adotou (#5548), passa a ser o padrão do compose e do instalador. Quem já instalou não muda nada sozinho: o instalador grava a imagem do WAHA no `.env`, e esse valor continua valendo depois da atualização. Para trocar, mude `WAHA_IMAGE` no `.env` para `devlikeapro/waha:latest-2026.11.1` e recrie só o contêiner do WAHA; as sessões ficam no mesmo volume, e se algum número pedir o QR Code de novo, basta ler o QR.
+
+- **Seis tabelas do RLS deixam de pagar a regra de escrita na leitura** As seis tabelas que ainda guardavam a escrita numa policy única `for all` — vínculo da versão do agente ao número, regra de automação, conexão de banco externo, resposta rápida, chamada de voz e trunk SIP — passam a ter uma policy por comando. `for all` vale também para SELECT, então toda leitura dessas tabelas somava, por OR, a condição de escrita (com o papel mínimo e, nas regras de automação, o poder de plataforma `_full`) ao filtro da tela. A condição de escrita é exatamente a mesma de antes, agora em INSERT, UPDATE e DELETE separados; a leitura continua com a policy de SELECT que já existia, sem alteração. Nenhuma tabela ganha escrita que não tinha.
+
+- **Uma aba não escreve mais na organização de outra aba, e avisa quando a sessão mudou** O cookie `active_org` é um por sessão do navegador e vale para todas as abas, mas a organização que cada aba mostra vem das props do layout e fica fixa enquanto o documento vive. Quem trocava de empresa pelo seletor recarregava só a própria aba: as outras continuavam exibindo a organização antiga, e as leituras e as escritas daquela aba já iam para a organização do cookie — quase escrevendo automação na empresa errada. Agora a leitura avisa ("Esta aba está numa organização diferente da sessão. Recarregar?") em vez de recarregar sozinha, preservando o formulário em edição, e o servidor recusa a escrita com o código `org_divergente` quando a organização que a aba declara não bate com o cookie. Nada muda na configuração.
+
+- **O contato anonimizado não é mais reidentificável pelo rótulo nem pelo telefone da mensagem** Ao anonimizar um contato (pedido de exclusão da LGPD), o rótulo "Cliente Anonimizado #…"
+  usava o começo do identificador interno do contato, e quem tinha acesso ao banco conseguia
+  ligar o rótulo à pessoa. Agora o sufixo é aleatório. As mensagens anonimizadas também deixam
+  de guardar o telefone do titular.
+
+- **A busca das respostas rápidas e da menção passa a achar o nome mesmo quando o acento está só de um lado** Duas buscas do campo de mensagem da Inbox comparavam o texto digitado com `includes`, e acento é outra letra para ele: quem digitava `/orcamento` não achava a resposta "Orçamento", e `@andreia` não achava a colega "Andréia". As duas passam a usar a mesma régua de acento da busca da Inbox e da janela Encaminhar (`termoSemAcento`), e a comparação normaliza os dois lados: **quem digita com acento também acha o nome cadastrado sem acento**. O texto exibido não muda — os títulos das respostas e os nomes da equipe continuam como estão cadastrados, com acento, e é esse nome que vai gravado na nota. Caixa (maiúscula e minúscula), busca vazia (mostra a lista inteira), termo sem resultado (lista vazia) e a ordem dos itens continuam como antes, e o atalho das respostas rápidas (`/preco`, `/orcamento`) segue funcionando. Nenhuma configuração muda. Contribuição de @webtecnica (#4070, #4071).
+
+- **Next.js 16.4.6 fecha os alertas de segurança da 16.4.1** O Next.js sobe de 16.4.1 para 16.4.6, que corrige os alertas publicados até a 16.4.4: vazamento e envenenamento de cache, exposição de cookie em rotas Edge, injeção de resposta entre clientes e o desvio da recusa de SVG na otimização de imagem. A partir desses alertas o próprio `next build` passou a recusar a 16.4.1. Nada muda na tela e não há nada a fazer na atualização.
+
+- **Numa organização em dólar, digitar 1,300 no valor do negócio deixa de virar 1,30** Em organização cuja moeda não é o real, o campo de valor do funil passa a ler o número digitado na convenção DESSA moeda. No dólar, `1,300` é mil e trezentos — antes virava 1,30, cem vezes menos, e ia assim para o funil e os relatórios —, e `1.300` é um e trinta. O mesmo vale para o campo personalizado de moeda e para o eco que aparece embaixo do campo, que continua mostrando o valor entendido antes de salvar.
+
+  Em real nada muda, com uma exceção, que vale também para honorários, comandas, faturamento, preço padrão da agenda e recorrências (essas telas ainda leem pela régua do real): um sinal que aparece mais de uma vez (`1.234.567`, `1,234,567`) é sempre separador de milhar, em qualquer moeda. `1,234,567` deixava de valer 1.234,57 e passa a valer 1.234.567. Essas telas ainda não leem pela moeda da organização; numa organização em dólar, `1,300` nelas continua sendo 1,30 (ver #3367).
+
+  Fica declarado o que NÃO se resolve: vírgula com dois dígitos depois (`1,30`) continua sendo lida como 1,30 em qualquer moeda, porque dois dígitos não são grupo de milhar em convenção nenhuma. Quem quiser dizer 130 dólares digita `130` ou `1.30`.
+
+  Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#3365).
+
 ## [2.0.0] — 2026-12-26
 
 ### ⚠️ Requer atenção
@@ -8120,7 +8307,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v2.0.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/melgarafael/DeskcommCRM/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.47.0...v2.0.0
 [1.47.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.46.0...v1.47.0
 [1.46.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.45.0...v1.46.0
