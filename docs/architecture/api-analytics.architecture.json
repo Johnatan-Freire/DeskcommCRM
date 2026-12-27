@@ -24,7 +24,8 @@
     { "id": "auditor", "lane": "protecao", "col": 4, "type": "lib", "label": "auditor exato: k = 5 entre todos os passos do mês, falha fechada" },
     { "id": "planilha", "lane": "protecao", "col": 5, "type": "lib", "label": "Planilha: restrições, listas cortadas, ocultas" },
     { "id": "resposta", "lane": "rota", "col": 5, "type": "api", "label": "/api/v1/analytics/* (JSON; suprimido ≠ zero)" },
-    { "id": "auditoria", "lane": "registro", "col": 5, "type": "table", "label": "api_audit_log: analytics.read / analytics.denied" }
+    { "id": "auditoria", "lane": "registro", "col": 5, "type": "table", "label": "api_audit_log: analytics.read / analytics.denied" },
+    { "id": "vigia", "lane": "protecao", "col": 3, "type": "worker", "label": "analytics_defesa: veto de DDL, vigia pg_cron 2 s e disjuntor (8009)" }
   ],
   "edges": [
     { "id": "0", "from": "tela", "to": "mcp", "label": "emite token de finalidade analytics" },
@@ -36,6 +37,8 @@
     { "id": "6", "from": "auditor", "to": "resposta", "label": "o que esconder no último passo" },
     { "id": "7", "from": "resposta", "to": "mcp", "label": "agregado com régua e avisos" },
     { "id": "8", "from": "executar", "to": "auditoria", "label": "toda leitura e toda recusa" },
-    { "id": "9", "from": "executar", "to": "mcp", "label": "400 com motivo / 403 / 429 / 503 — nunca zero no lugar de erro" }
+    { "id": "9", "from": "executar", "to": "mcp", "label": "400 com motivo / 403 / 429 / 503 — nunca zero no lugar de erro" },
+    { "id": "10", "from": "vigia", "to": "agregar", "label": "derruba sessão do executor fora do padrão da API (lock, > 4 s, ociosa em transação)" },
+    { "id": "11", "from": "vigia", "to": "executar", "label": "disjuntor tira o login do executor: a API responde 503, o CRM segue" }
   ]
 }

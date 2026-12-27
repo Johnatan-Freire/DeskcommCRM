@@ -597,7 +597,9 @@ describe("identidade dedicada (DSK-INT-03.1)", () => {
       ],
       ["update public.contacts set name = 'x'", /permission denied for table contacts/],
       ["delete from public.messages", /permission denied for table messages/],
-      ["create table public.x_analytics (id int)", /permission denied for schema public/],
+      // Desde a 8009 a recusa chega antes da permissão do schema: o gatilho de
+      // evento veta toda DDL do executor (tests/invariants/analytics-defesa-executor.test.ts).
+      ["create table public.x_analytics (id int)", /o executor não executa DDL \(CREATE TABLE\)/],
       ["set role analytics_leitor", /permission denied to set role/],
       ["set role postgres", /permission denied to set role/],
       [
