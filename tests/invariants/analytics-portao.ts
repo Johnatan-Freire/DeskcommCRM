@@ -14,6 +14,8 @@
  *  - simula UMA rodada do agendador (`application_name = 'pg_cron'`), que é
  *    o que o vigia conta como batimento agendado;
  *  - acerta o limite de conexões do papel com o configurado;
+ *  - fecha o CONNECT de PUBLIC nos outros bancos do cluster de teste (o
+ *    harness cria bancos depois do baseline);
  *  - alarga `vigia_vivo_ate_ms` para o batimento simulado valer o arquivo
  *    inteiro (sem pg_cron, ninguém renova o batimento entre os casos).
  */
@@ -42,6 +44,18 @@ export async function prepararPortaoNoHarness(pool: pg.Pool, opcoes: OpcoesDoPor
   // O vigia só corrige limite ACIMA do configurado (abaixo é mais restritivo e
   // fica); quem pede mais conexões ajusta o papel, como o operador faria.
   await pool.query(`alter role analytics_executor connection limit ${Number(conexoes)}`);
+  // O harness cria bancos depois do baseline (o molde, um por arquivo), e banco
+  // novo nasce com CONNECT para PUBLIC: fecha como a segunda parte da 8010 faz.
+  await pool.query(`
+    do $$
+    declare d record;
+    begin
+      for d in select datname from pg_database
+                where datallowconn and datname <> current_database()
+                  and has_database_privilege('analytics_executor', oid, 'CONNECT') loop
+        execute format('revoke connect on database %I from public, analytics_executor, analytics_leitor', d.datname);
+      end loop;
+    end $$`);
   await rodadaAgendada(pool);
   const r = await pool.query<{ p: string[] }>("select analytics_defesa.fn_pendencias_do_executor(false) as p");
   return r.rows[0]!.p;

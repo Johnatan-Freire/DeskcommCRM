@@ -11,4 +11,6 @@ No PostgreSQL 17, um gatilho de login recusa a entrada quando o vigia parou, qua
 
 A identidade também perde o acesso às funções de rede do `pg_net`, sem que nenhum outro usuário do banco perca o seu, e passa a abrir no máximo 2 conexões.
 
+Nos outros bancos do servidor (como `template1` e `_supabase`), a identidade deixa de conectar. O acesso de todo papel que já conectava ali continua igual, agora concedido por nome; só um papel criado depois desta versão precisa receber essa permissão explicitamente para entrar nesses bancos.
+
 Nada muda para quem não usa a API Analytics.

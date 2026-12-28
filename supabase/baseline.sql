@@ -52323,14 +52323,17 @@ end $$;
 --   PENDÊNCIAS. `analytics_defesa.fn_pendencias_do_executor()` lista o que
 --     falta para o executor poder entrar: C1 (custo e disco), C2, C4, C5,
 --     disjuntor ligado, limite de conexões, executor sem atributo nem papel
---     perigoso, executor SEM caminho de rede, e vigia com rodada AGENDADA
+--     perigoso (nem papel que vire ele por SET ROLE), executor sem OUTRO
+--     BANCO alcançável, executor SEM caminho de rede, e vigia com rodada AGENDADA
 --     recente (rodada à mão não conta). Lista vazia = pronto. Só duas
 --     pendências podem ser dispensadas (`vigia_config.dispensas`), e só
 --     porque dependem do servidor: `c1_custo_indisponivel` (sem `plan_filter`)
 --     e `c5_login_indisponivel` (PostgreSQL < 17).
 --   PORTÃO NO VIGIA. A cada rodada o vigia recalcula as pendências e as grava;
 --     com pendência e login ligado, ele tira o login do executor e derruba as
---     sessões dele (`controles_pendentes`). Também devolve o limite de
+--     sessões dele (`controles_pendentes`). Se a verificação em si falhar, o
+--     login fica, mas as sessões abertas caem e o C5 recusa entrada nova. A
+--     sessão do executor em outro banco cai sempre. Também devolve o limite de
 --     conexões do papel quando alguém o mudou, e registra QUEM o rodou: o
 --     `pg_cron` (`application_name = 'pg_cron'`) ou o agendador reserva
 --     (`application_name = 'analytics-vigia-reserva'`).
@@ -52342,6 +52345,10 @@ end $$;
 --   REDE. Rodado como superusuário (`supabase_admin`), tira o USAGE de PUBLIC
 --     no schema `net` e o concede, explícito, a cada papel que o tinha — menos
 --     `analytics_executor` e `analytics_leitor`. Nenhum outro papel perde acesso.
+--   OUTROS BANCOS. O gatilho de login, o C2 e o C4 só existem NESTE banco, e
+--     o CONNECT vem para PUBLIC por padrão (`template1`, `_supabase`): rodado
+--     como superusuário, o CONNECT sai de PUBLIC em cada outro banco que aceita
+--     conexão e vai explícito a cada papel que o tinha, menos os da Analytics.
 --   ATIVAÇÃO. `analytics_defesa.fn_ligar_executor()` é o único jeito previsto
 --     de ligar o login: recusa com a lista de pendências, ou liga e zera o
 --     disjuntor. Um `alter role ... login` direto continua possível para o
@@ -52351,9 +52358,14 @@ end $$;
 --     (`lib/analytics/banco.ts`, `MAX_CONEXOES`): metade da memória e da CPU
 --     que uma credencial vazada consegue pedir.
 --
--- QUEM APLICA. Como a 8009: primeiro `postgres`, depois `supabase_admin`, o
--- mesmo arquivo, idempotente. Como `postgres`, a parte de rede só avisa; a
--- pendência `rede` fica de pé até o superusuário rodar.
+-- QUEM APLICA. Como a 8009: `postgres` e `supabase_admin`, o mesmo arquivo,
+-- idempotente. Como `postgres`, as partes de rede e de outros bancos só avisam;
+-- as pendências `rede` e `outro_banco` ficam de pé até o superusuário rodar. A
+-- ORDEM não importa mais: na passada do superusuário as peças da defesa voltam
+-- para o `postgres` (o kit pode aplicar o baseline como `supabase_admin`, por
+-- `SUPABASE_DB_ADMIN_URL`, e sem `ON_ERROR_STOP` no `update.sh`; uma guarda que
+-- só abortasse o próprio bloco deixaria as funções novas com outro dono, e o
+-- vigia do `postgres` sem EXECUTE nelas).
 --
 -- O QUE NÃO FAZ. Não liga o login, não cria `pg_cron`, não instala o agendador
 -- reserva e não muda parâmetro global do servidor. O teto de memória por
@@ -52365,20 +52377,6 @@ end $$;
 -- `alter event trigger analytics_login_do_executor disable`.
 --
 -- Espelho no apêndice do `supabase/baseline.sql`, em duas partes como a 8009.
-
--- ---------------------------------------------------------------------------
--- Ordem: o `postgres` aplica primeiro e fica dono das peças (ver a 8009).
--- ---------------------------------------------------------------------------
-do $$
-begin
-  if (select rolsuper from pg_roles where rolname = current_user)
-     and current_user <> 'postgres'
-     and exists (select 1 from pg_roles where rolname = 'postgres' and not rolsuper)
-     and to_regprocedure('analytics_defesa.fn_pendencias_do_executor(boolean)') is null then
-    raise exception 'analytics (8010): aplique esta migration primeiro como postgres; o % só completa depois', current_user
-      using errcode = '55000';
-  end if;
-end $$;
 
 alter table analytics_defesa.vigia_config
   -- Faixas de origem aceitas pelo C5 (`inet_client_addr()`); NULL = qualquer.
@@ -52480,7 +52478,7 @@ end $$;
 create or replace function analytics_defesa.fn_pendencias_do_executor(rodada_agendada boolean default false)
 returns text[]
 language plpgsql
-stable
+volatile
 set search_path = pg_catalog, pg_temp
 as $$
 declare
@@ -52494,6 +52492,7 @@ declare
   dispensas text[] := '{}';
   ult_cron timestamptz;
   ult_reserva timestamptz;
+  vira_executor boolean;
 begin
   select r.oid, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolreplication, r.rolconnlimit
     into exec from pg_roles r where r.rolname = 'analytics_executor';
@@ -52544,6 +52543,26 @@ begin
   if exec.rolsuper or exec.rolbypassrls or exec.rolcreaterole or exec.rolcreatedb or exec.rolreplication
      or exists (select 1 from pg_auth_members m where m.member = exec.oid) then
     p := array_append(p, 'papel_privilegiado');
+  end if;
+  -- Outro papel que vira o executor (SET ROLE) escapa do C2 e do C5, que olham
+  -- `session_user`. A concessão só com ADMIN, que o criador do papel recebe a
+  -- partir do 16, não dá SET nem herança e não conta.
+  if current_setting('server_version_num')::int >= 160000 then
+    execute 'select exists (select 1 from pg_catalog.pg_auth_members m
+                             where m.roleid = $1 and (m.set_option or m.inherit_option))'
+       into vira_executor using exec.oid;
+  else
+    select exists (select 1 from pg_auth_members m where m.roleid = exec.oid) into vira_executor;
+  end if;
+  if vira_executor then
+    p := array_append(p, 'papel_vira_executor');
+  end if;
+  -- Gatilho de evento, C2 e C4 existem só NESTE banco: o executor não pode
+  -- alcançar outro (template1, _supabase, banco criado depois).
+  if exists (select 1 from pg_database d
+              where d.datallowconn and d.datname <> current_database()
+                and has_database_privilege(exec.oid, d.oid, 'CONNECT')) then
+    p := array_append(p, 'outro_banco');
   end if;
   rede := analytics_defesa.fn_rede_do_executor();
   if cardinality(rede) > 0 then
@@ -52662,6 +52681,8 @@ begin
     for r in
       select a.pid,
              case
+               when a.datid is distinct from (select d.oid from pg_database d where d.datname = current_database())
+                 then 'outro_banco'
                when exists (select 1 from pg_locks l where l.pid = a.pid and l.locktype = 'advisory' and l.granted)
                  then 'advisory_lock'
                when a.state = 'active' and now() - a.query_start > make_interval(secs => lim_ativa_ms / 1000.0)
@@ -52780,6 +52801,15 @@ begin
          where a.usesysid = exec_oid and a.pid <> pg_backend_pid();
         pode_entrar := false;
         bloqueio := true;
+      exception when others then
+        erro := coalesce(erro || '; ', '') || 'portão: ' || sqlerrm;
+      end;
+    elsif pode_entrar and pend = array['verificacao_falhou'] then
+      -- Sem verificar, as sessões abertas não ficam: a entrada nova o C5 já
+      -- recusa (`pronto = false`). Não conta para o disjuntor.
+      begin
+        perform pg_terminate_backend(a.pid) from pg_stat_activity a
+         where a.usesysid = exec_oid and a.pid <> pg_backend_pid();
       exception when others then
         erro := coalesce(erro || '; ', '') || 'portão: ' || sqlerrm;
       end;
@@ -52912,9 +52942,17 @@ as $$
 declare
   pend text[];
 begin
+  -- Uma ativação por vez, e não no meio de uma rodada que grava o estado.
+  perform 1 from analytics_defesa.vigia_estado e where e.id for update;
   pend := analytics_defesa.fn_pendencias_do_executor(false);
   if cardinality(pend) > 0 then
     raise exception 'analytics: o login do executor não liga; pendências: %', array_to_string(pend, ', ')
+      using errcode = '55000';
+  end if;
+  -- Sem a marca, o servidor reiniciou e o vigia ainda não avaliou: ligar agora
+  -- faria a rodada seguinte ver queda e disparar o disjuntor.
+  if not exists (select 1 from analytics_defesa.vigia_marca) then
+    raise exception 'analytics: o servidor reiniciou e o vigia ainda não avaliou; ligue depois da próxima rodada'
       using errcode = '55000';
   end if;
   update analytics_defesa.vigia_estado
@@ -52994,8 +53032,8 @@ begin
   end loop;
 end $$;
 
--- O gatilho de login só existe a partir do PostgreSQL 17. Antes dele, a
--- pendência `c5_login` fica de pé e o executor nunca entra (fail-closed).
+-- O gatilho de login só existe a partir do PostgreSQL 17. Antes dele, fica a
+-- pendência `c5_login_indisponivel`, que só a dispensa escrita tira.
 do $$
 begin
   if current_setting('server_version_num')::int < 170000 then
@@ -53006,6 +53044,42 @@ begin
     execute 'create event trigger analytics_login_do_executor on login execute function analytics_defesa.fn_login_do_executor()';
   end if;
   execute 'alter event trigger analytics_login_do_executor enable';
+end $$;
+
+-- Dono: na passada do superusuário, tudo da defesa volta para o `postgres`
+-- (quem roda o vigia pelo pg_cron), menos a limpeza C4, que é DEFINER de
+-- superusuário de propósito. Onde o `postgres` é superusuário, nada a fazer.
+do $$
+declare
+  pg oid := (select oid from pg_roles where rolname = 'postgres' and not rolsuper);
+  r record;
+  n integer := 0;
+begin
+  if pg is null or not (select rolsuper from pg_roles where rolname = current_user) then
+    return;
+  end if;
+  if (select nspowner from pg_namespace where nspname = 'analytics_defesa') <> pg then
+    alter schema analytics_defesa owner to postgres;
+    n := n + 1;
+  end if;
+  for r in
+    select c.oid::regclass as obj from pg_class c
+     where c.relnamespace = 'analytics_defesa'::regnamespace and c.relkind in ('r', 'S') and c.relowner <> pg
+  loop
+    execute format('alter table %s owner to postgres', r.obj);
+    n := n + 1;
+  end loop;
+  for r in
+    select f.oid::regprocedure as obj from pg_proc f
+     where f.pronamespace = 'analytics_defesa'::regnamespace and f.proowner <> pg
+       and f.proname <> 'fn_apagar_objetos_grandes_do_executor'
+  loop
+    execute format('alter function %s owner to postgres', r.obj);
+    n := n + 1;
+  end loop;
+  if n > 0 then
+    raise notice 'analytics (8010): % peças da defesa voltaram para o dono postgres', n;
+  end if;
 end $$;
 
 -- (A segunda parte da 8010 — limite de conexões do papel e o fechamento do
@@ -56246,21 +56320,77 @@ begin
     end if;
     return;
   end if;
-  if not exists (select 1 from pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
-                  where n.nspname = 'net' and a.grantee = 0 and a.privilege_type = 'USAGE') then
-    return;  -- PUBLIC já não tem USAGE
+  -- Concessão direta aos papéis da Analytics, se alguém a fez, também sai.
+  revoke usage on schema net from analytics_executor, analytics_leitor;
+  revoke all on all functions in schema net from analytics_executor, analytics_leitor;
+  revoke all on all tables in schema net from analytics_executor, analytics_leitor;
+  revoke all on all sequences in schema net from analytics_executor, analytics_leitor;
+  if exists (select 1 from pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+              where n.nspname = 'net' and a.grantee = 0 and a.privilege_type = 'USAGE') then
+    for r in
+      select x.rolname from pg_roles x
+       where x.rolname not in ('analytics_executor', 'analytics_leitor')
+         and x.oid <> dono and not x.rolsuper
+         and has_schema_privilege(x.oid, 'net', 'USAGE')
+    loop
+      execute format('grant usage on schema net to %I', r.rolname);
+      concedidos := concedidos + 1;
+    end loop;
+    revoke usage on schema net from public;
+    raise notice 'analytics (8010): USAGE em net saiu de PUBLIC; % papéis o receberam explícito', concedidos;
   end if;
-  for r in
-    select x.rolname from pg_roles x
-     where x.rolname not in ('analytics_executor', 'analytics_leitor')
-       and x.oid <> dono
-       and has_schema_privilege(x.oid, 'net', 'USAGE')
+  -- O revoke só tira a concessão feita pelo dono; se outra continuar, avisa.
+  if has_schema_privilege('analytics_executor', 'net', 'USAGE') then
+    raise warning 'analytics (8010): o executor ainda alcança o schema net (concessão de outro concedente?); a pendência rede segue';
+  end if;
+end $$;
+
+-- Outros bancos: o gatilho de login, o veto de DDL e a limpeza existem só
+-- neste. O CONNECT sai de PUBLIC em cada outro banco que aceita conexão e vai,
+-- explícito, a cada papel que o tinha — menos os dois da Analytics. Banco
+-- criado depois nasce com CONNECT para PUBLIC: a pendência `outro_banco` tira
+-- o login, e o vigia derruba sessão do executor em outro banco.
+do $$
+declare
+  d record;
+  r record;
+  concedidos integer := 0;
+  fechados integer := 0;
+begin
+  if not exists (select 1 from pg_roles where rolname = 'analytics_executor') then
+    return;
+  end if;
+  for d in
+    select x.oid, x.datname, x.datdba from pg_database x
+     where x.datallowconn and x.datname <> current_database()
+       and has_database_privilege('analytics_executor', x.oid, 'CONNECT')
   loop
-    execute format('grant usage on schema net to %I', r.rolname);
-    concedidos := concedidos + 1;
+    if not ((select rolsuper from pg_roles where rolname = current_user) or pg_has_role(current_user, d.datdba, 'USAGE')) then
+      raise notice 'analytics (8010): o executor conecta no banco %; rode este arquivo também como supabase_admin', d.datname;
+      continue;
+    end if;
+    execute format('revoke connect on database %I from analytics_executor, analytics_leitor', d.datname);
+    if exists (select 1 from aclexplode(coalesce((select datacl from pg_database where oid = d.oid), acldefault('d', d.datdba))) a
+                where a.grantee = 0 and a.privilege_type = 'CONNECT') then
+      for r in
+        select x.rolname from pg_roles x
+         where x.rolname not in ('analytics_executor', 'analytics_leitor')
+           and x.oid <> d.datdba and not x.rolsuper
+           and has_database_privilege(x.oid, d.oid, 'CONNECT')
+      loop
+        execute format('grant connect on database %I to %I', d.datname, r.rolname);
+        concedidos := concedidos + 1;
+      end loop;
+      execute format('revoke connect on database %I from public', d.datname);
+    end if;
+    fechados := fechados + 1;
+    if has_database_privilege('analytics_executor', d.oid, 'CONNECT') then
+      raise warning 'analytics (8010): o executor ainda conecta no banco % (concessão de outro concedente?); a pendência outro_banco segue', d.datname;
+    end if;
   end loop;
-  revoke usage on schema net from public;
-  raise notice 'analytics (8010): USAGE em net saiu de PUBLIC; % papéis o receberam explícito', concedidos;
+  if fechados > 0 then
+    raise notice 'analytics (8010): CONNECT de PUBLIC fechado em % banco(s); % concessões explícitas', fechados, concedidos;
+  end if;
 end $$;
 
 -- ---- proteção sob o `ensure_rls`, DEPOIS de toda policy do arquivo (migration 0521) ----

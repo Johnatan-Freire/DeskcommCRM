@@ -323,6 +323,78 @@ describe("8010 — C5, o gatilho de login", () => {
   });
 });
 
+describe("8010 — o que a revisão independente achou", () => {
+  it("outro banco que o executor alcança é pendência; a sessão dele lá cai; fechado, liga", async () => {
+    expect(await prepararPortaoNoHarness(pool)).toEqual([]);
+    expect(await ligar()).toBe("ligou");
+    await pool.query("drop database if exists portao_outro_banco");
+    await pool.query("create database portao_outro_banco");
+    const c = new pg.Client({ host: "127.0.0.1", port: PORTA, user: "analytics_executor",
+      password: SENHA_EXECUTOR, database: "portao_outro_banco" });
+    c.on("error", () => undefined);
+    try {
+      await c.connect(); // banco novo: CONNECT de PUBLIC, e nenhum gatilho de login lá
+      const pid = (await c.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
+      expect(await pendencias()).toContain("outro_banco");
+      const v = await rodadaAgendada(pool);
+      expect(v.bloqueou).toBe(true);
+      expect(await viva(pid)).toBe(false);
+      expect(await login()).toBe(false);
+      expect(await ligar()).toMatch(/pendências: .*outro_banco/);
+    } finally {
+      await c.end().catch(() => undefined);
+    }
+    await pool.query("revoke connect on database portao_outro_banco from public");
+    expect(await pendencias()).toEqual([]);
+    expect(await ligar()).toBe("ligou");
+    await pool.query("drop database portao_outro_banco");
+  });
+
+  it("papel que vira o executor (SET ROLE) é pendência", async () => {
+    await pool.query(`grant analytics_executor to ${OUTRO}`);
+    try {
+      expect(await pendencias()).toContain("papel_vira_executor");
+    } finally {
+      await pool.query(`revoke analytics_executor from ${OUTRO}`);
+    }
+    expect(await pendencias()).toEqual([]);
+  });
+
+  it("sem a marca (reinício que o vigia não avaliou), ligar recusa; a rodada seguinte não dispara o disjuntor", async () => {
+    await pool.query("alter role analytics_executor nologin");
+    await pool.query("delete from analytics_defesa.vigia_marca");
+    expect(await ligar()).toMatch(/reiniciou e o vigia ainda não avaliou/);
+    await rodadaAgendada(pool);
+    const e = (await pool.query<{ m: string | null }>("select disjuntor_motivo as m from analytics_defesa.vigia_estado")).rows[0]!;
+    expect(e.m).toBeNull();
+    expect(await ligar()).toBe("ligou");
+  });
+
+  it("verificação que falha derruba as sessões abertas do executor e mantém o login", async () => {
+    expect(await ligar()).toBe("ligou");
+    const c = conectar("analytics_executor", SENHA_EXECUTOR);
+    await c.connect();
+    const pid = (await c.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
+    const presa = new pg.Client({ host: "127.0.0.1", port: PORTA, user: "postgres", password: "postgres", database: "postgres" });
+    await presa.connect();
+    try {
+      await presa.query("begin");
+      await presa.query("lock table analytics_defesa.vigia_config in access exclusive mode");
+      const v = await rodadaAgendada(pool);
+      expect(v.pendencias).toEqual(["verificacao_falhou"]);
+      expect(v.bloqueou).toBe(false);
+      expect(await viva(pid)).toBe(false);
+      expect(await login()).toBe(true);
+    } finally {
+      await presa.query("rollback").catch(() => undefined);
+      await presa.end();
+      await c.end().catch(() => undefined);
+    }
+    await rodadaAgendada(pool);
+    expect(await pendencias()).toEqual([]);
+  });
+});
+
 describe("8010 — as funções novas", () => {
   it("fixam search_path com pg_temp por último; das novas, só o gatilho de login é SECURITY DEFINER", async () => {
     const r = await pool.query<{ fn: string; definer: boolean; cfg: string[] }>(`
