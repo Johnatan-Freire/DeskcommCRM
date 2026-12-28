@@ -55028,7 +55028,11 @@ alter table analytics_defesa.vigia_estado
   add column if not exists janela_inicio timestamptz,
   add column if not exists derrubadas_na_janela integer not null default 0,
   add column if not exists disjuntor_disparado_em timestamptz,
-  add column if not exists disjuntor_motivo text;
+  add column if not exists disjuntor_motivo text,
+  -- A rodada anterior VIU a marca gravada. Sem isto, uma rodada que falhasse
+  -- ao gravar a marca (tabela presa) mas gravasse o batimento faria a próxima
+  -- ler "batimento sem marca" como queda — falso disparo, medido no laboratório.
+  add column if not exists marca_confirmada boolean not null default false;
 create unlogged table if not exists analytics_defesa.vigia_marca (
   id boolean primary key default true check (id)
 );
@@ -55164,7 +55168,19 @@ language plpgsql
 set search_path = pg_catalog, pg_temp
 as $$
 declare
-  cfg analytics_defesa.vigia_config;
+  -- Escalares, e não variáveis com o tipo das tabelas: o PL/pgSQL resolve um
+  -- tipo de linha na COMPILAÇÃO, pedindo lock na tabela, e o pg_cron abre uma
+  -- conexão nova (e compila de novo) a cada rodada. Medido: com vigia_estado ou
+  -- vigia_config presa, a rodada falhava antes de derrubar qualquer sessão.
+  -- Os padrões abaixo são os da tabela vigia_config; valem quando ela não é legível.
+  lim_ativa_ms integer := 4000;
+  lim_ociosa_ms integer := 5000;
+  lim_transacao_ms integer := 10000;
+  lim_escrita_ms integer := 5000;
+  disj_ligado boolean := true;
+  disj_derrubadas integer := 6;
+  disj_janela_s integer := 60;
+  tem_cfg boolean := false;
   exec_oid oid;
   pode_entrar boolean;
   r record;
@@ -55177,7 +55193,10 @@ declare
   cfg_papel text[];
   limpeza regprocedure;
   rodada bigint;
-  est analytics_defesa.vigia_estado;
+  est_janela_inicio timestamptz;
+  est_na_janela integer := 0;
+  est_marca_ok boolean := false;
+  marca_ok boolean := false;
   reiniciou boolean := false;
   na_janela integer;
   inicio_janela timestamptz;
@@ -55186,19 +55205,39 @@ begin
   -- O vigia nunca fica na fila atrás de quem ele vigia.
   perform set_config('lock_timeout', '500ms', true);
 
-  select * into cfg from analytics_defesa.vigia_config where id;
-  if cfg.id is null then
-    insert into analytics_defesa.vigia_config (id) values (true) on conflict (id) do nothing;
-    select * into cfg from analytics_defesa.vigia_config where id;
-  end if;
+  -- Configuração: ilegível (presa, apagada) não impede a rodada; valem os padrões.
+  begin
+    -- Agregado, e não SELECT INTO direto: sem linha, este devolve NULL em tudo
+    -- (e com limite NULL o vigia não derrubaria nada); o coalesce cai no padrão.
+    select coalesce(max(c.limite_ativa_ms), lim_ativa_ms),
+           coalesce(max(c.limite_ociosa_em_transacao_ms), lim_ociosa_ms),
+           coalesce(max(c.limite_transacao_ms), lim_transacao_ms),
+           coalesce(max(c.limite_escrita_ao_cliente_ms), lim_escrita_ms),
+           coalesce(bool_or(c.disjuntor_ligado), disj_ligado),
+           coalesce(max(c.disjuntor_derrubadas), disj_derrubadas),
+           coalesce(max(c.disjuntor_janela_s), disj_janela_s),
+           count(*) > 0
+      into lim_ativa_ms, lim_ociosa_ms, lim_transacao_ms, lim_escrita_ms,
+           disj_ligado, disj_derrubadas, disj_janela_s, tem_cfg
+      from analytics_defesa.vigia_config c where c.id;
+    if not tem_cfg then
+      insert into analytics_defesa.vigia_config (id) values (true) on conflict (id) do nothing;
+    end if;
+  exception when others then
+    erro := 'configuração: ' || sqlerrm;
+  end;
 
   -- 0. O servidor caiu desde a rodada anterior? (marca UNLOGGED sumiu)
   begin
-    select * into est from analytics_defesa.vigia_estado where id;
-    reiniciou := est.ultima_rodada is not null and not exists (select 1 from analytics_defesa.vigia_marca);
+    select e.janela_inicio, e.derrubadas_na_janela, e.marca_confirmada
+      into est_janela_inicio, est_na_janela, est_marca_ok
+      from analytics_defesa.vigia_estado e where e.id;
+    -- Queda = a rodada anterior confirmou a marca e ela sumiu.
+    reiniciou := coalesce(est_marca_ok, false) and not exists (select 1 from analytics_defesa.vigia_marca);
     insert into analytics_defesa.vigia_marca (id) values (true) on conflict (id) do nothing;
+    marca_ok := true;
   exception when others then
-    erro := 'marca: ' || sqlerrm;
+    erro := coalesce(erro || '; ', '') || 'marca: ' || sqlerrm;
   end;
 
   select oid, rolcanlogin into exec_oid, pode_entrar from pg_roles where rolname = 'analytics_executor';
@@ -55210,16 +55249,16 @@ begin
              case
                when exists (select 1 from pg_locks l where l.pid = a.pid and l.locktype = 'advisory' and l.granted)
                  then 'advisory_lock'
-               when a.state = 'active' and now() - a.query_start > make_interval(secs => cfg.limite_ativa_ms / 1000.0)
+               when a.state = 'active' and now() - a.query_start > make_interval(secs => lim_ativa_ms / 1000.0)
                  then 'consulta_longa'
                when a.state like 'idle in transaction%'
-                    and now() - a.state_change > make_interval(secs => cfg.limite_ociosa_em_transacao_ms / 1000.0)
+                    and now() - a.state_change > make_interval(secs => lim_ociosa_ms / 1000.0)
                  then 'ociosa_em_transacao'
                when a.xact_start is not null
-                    and now() - a.xact_start > make_interval(secs => cfg.limite_transacao_ms / 1000.0)
+                    and now() - a.xact_start > make_interval(secs => lim_transacao_ms / 1000.0)
                  then 'transacao_longa'
                when a.wait_event = 'ClientWrite'
-                    and now() - a.state_change > make_interval(secs => cfg.limite_escrita_ao_cliente_ms / 1000.0)
+                    and now() - a.state_change > make_interval(secs => lim_escrita_ms / 1000.0)
                  then 'escrita_ao_cliente'
                when exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
                              where s.nspname like 'pg\_temp\_%' and c.relowner = exec_oid)
@@ -55240,17 +55279,17 @@ begin
     end loop;
 
     -- 1b. Disjuntor: queda do servidor com o login ligado, ou derrubadas demais na janela.
-    if est.janela_inicio is null or clock_timestamp() - est.janela_inicio > make_interval(secs => cfg.disjuntor_janela_s) then
+    if est_janela_inicio is null or clock_timestamp() - est_janela_inicio > make_interval(secs => disj_janela_s) then
       inicio_janela := clock_timestamp();
       na_janela := derrubadas;
     else
-      inicio_janela := est.janela_inicio;
-      na_janela := est.derrubadas_na_janela + derrubadas;
+      inicio_janela := est_janela_inicio;
+      na_janela := coalesce(est_na_janela, 0) + derrubadas;
     end if;
-    if cfg.disjuntor_ligado and pode_entrar then
+    if disj_ligado and pode_entrar then
       if reiniciou then
         disparo := 'reinicio_do_servidor';
-      elsif na_janela >= cfg.disjuntor_derrubadas then
+      elsif na_janela >= disj_derrubadas then
         disparo := 'derrubadas_repetidas';
       end if;
     end if;
@@ -55315,7 +55354,8 @@ begin
          janela_inicio = coalesce(inicio_janela, e.janela_inicio),
          derrubadas_na_janela = coalesce(na_janela, e.derrubadas_na_janela),
          disjuntor_disparado_em = case when disparo is not null then clock_timestamp() else e.disjuntor_disparado_em end,
-         disjuntor_motivo = coalesce(disparo, e.disjuntor_motivo)
+         disjuntor_motivo = coalesce(disparo, e.disjuntor_motivo),
+         marca_confirmada = marca_ok
    where e.id
   returning e.rodadas into rodada;
   exception when others then
@@ -55452,6 +55492,7 @@ begin
     raise notice 'analytics (8009): pg_cron ausente; o vigia (C3) não foi agendado. Não ligue o login do executor sem ele';
   end if;
 end $$;
+
 
 -- ---- proteção sob o `ensure_rls`, DEPOIS de toda policy do arquivo (migration 0521) ----
 --

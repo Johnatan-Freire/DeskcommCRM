@@ -228,6 +228,38 @@ describe("8009 — C3, o vigia", () => {
     }
   });
 
+  it("com a configuração e o estado presos por outra sessão, a rodada ainda derruba (e não fica na fila)", async () => {
+    // Medido no laboratório: com variáveis do tipo das tabelas, o PL/pgSQL pedia
+    // lock na COMPILAÇÃO e a rodada falhava antes de derrubar qualquer sessão.
+    const trava = await pool.connect();
+    const exec = conectar("analytics_executor", SENHA_EXECUTOR);
+    exec.on("error", () => undefined);
+    await exec.connect();
+    try {
+      await exec.query("select pg_advisory_lock(727258)");
+      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
+      await trava.query("begin");
+      await trava.query(`lock table analytics_defesa.vigia_config, analytics_defesa.vigia_estado,
+                                    analytics_defesa.vigia_marca in access exclusive mode`);
+      const chamador = await pool.connect();
+      try {
+        await chamador.query("set lock_timeout = '2s'");
+        const v = (await chamador.query<{ v: Record<string, unknown> }>(
+          "select analytics_defesa.fn_vigia_executor() as v")).rows[0].v;
+        expect(v.derrubadas).toBe(1);
+        expect(v.motivo).toBe("advisory_lock");
+        expect(String(v.erro)).toMatch(/configuração: .*lock timeout/);
+        expect(await viva(pe)).toBe(false);
+      } finally {
+        chamador.release();
+      }
+    } finally {
+      await trava.query("rollback").catch(() => undefined);
+      trava.release();
+      await exec.end().catch(() => undefined);
+    }
+  });
+
   it("derruba consulta longa e ociosa em transação do executor; poupa a ociosa do pool e a de outro papel", async () => {
     await pool.query(`update analytics_defesa.vigia_config
                          set limite_ativa_ms = 1000, limite_ociosa_em_transacao_ms = 1000`);
@@ -299,6 +331,33 @@ describe("8009 — C3, o disjuntor", () => {
       expect((await vigiar()).disjuntor).toBeNull();
     } finally {
       await exec.end().catch(() => undefined);
+      await rearmar();
+    }
+  });
+
+  it("rodada que não conseguiu gravar a marca não faz a seguinte ler queda (sem falso disparo)", async () => {
+    await rearmar();
+    await vigiar(); // marca confirmada
+    const trava = await pool.connect();
+    try {
+      // A marca some e fica presa durante uma rodada: essa rodada não a vê nem a regrava.
+      await trava.query("begin");
+      await trava.query("truncate analytics_defesa.vigia_marca");
+      const presa = await vigiar();
+      expect(presa.disjuntor).toBeNull();
+      expect(String(presa.erro)).toMatch(/marca: .*lock timeout/);
+      await trava.query("commit");
+      // Antes da correção: batimento gravado + marca vazia = "queda" → login desligado.
+      const seguinte = await vigiar();
+      expect(seguinte.reiniciou).toBe(false);
+      expect(seguinte.disjuntor).toBeNull();
+      expect(await podeEntrar()).toBe(true);
+      // E a detecção de queda de verdade continua: marca confirmada de novo, some → dispara.
+      await pool.query("truncate analytics_defesa.vigia_marca");
+      expect((await vigiar()).disjuntor).toBe("reinicio_do_servidor");
+    } finally {
+      await trava.query("rollback").catch(() => undefined);
+      trava.release();
       await rearmar();
     }
   });
