@@ -63,6 +63,7 @@ import {
   ORG_B,
   SEMENTE_SQL,
 } from "../fixtures/analytics-semente";
+import { prepararPortaoNoHarness } from "./analytics-portao";
 
 /** O dono do banco: só semeia e lê o catálogo. Nenhum agregador sai por ele. */
 const pool = new pg.Pool({
@@ -188,6 +189,8 @@ beforeAll(async () => {
     c.release();
   }
   await pool.query(`alter role analytics_executor login password '${SENHA_DO_TESTE}'`);
+  // O portão da 8010 só deixa o executor entrar com a defesa pronta.
+  expect(await prepararPortaoNoHarness(pool)).toEqual([]);
   usarPoolParaTeste(executor);
   brutosA = await brutosDe(ORG_A);
   brutosB = await brutosDe(ORG_B);
@@ -516,7 +519,8 @@ describe("identidade dedicada (DSK-INT-03.1)", () => {
     );
     expect(leitor.rows[0]?.rolcanlogin).toBe(false);
     const exec = r.rows.find((x) => x.rolname === "analytics_executor");
-    expect(exec?.rolconnlimit).toBe(4);
+    // 2 desde a 8010: o mesmo MAX_CONEXOES do pool de lib/analytics/banco.ts.
+    expect(exec?.rolconnlimit).toBe(2);
     expect(String(exec?.cfg)).toMatch(/statement_timeout=5s/);
     expect(String(exec?.cfg)).toMatch(/lock_timeout=1s/);
     expect(String(exec?.cfg)).toMatch(/default_transaction_read_only=on/);

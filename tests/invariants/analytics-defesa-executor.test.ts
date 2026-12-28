@@ -29,6 +29,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { prepararPortaoNoHarness, rodadaAgendada } from "./analytics-portao";
+
 const PORTA = Number(process.env.TEST_DB_PORT ?? 54329);
 const SENHA_EXECUTOR = "somente-o-postgres-descartavel-defesa";
 const SENHA_OUTRO = "somente-o-postgres-descartavel-outro";
@@ -85,6 +87,8 @@ beforeAll(async () => {
 afterAll(async () => {
   // Papel e configuração de papel são do CLUSTER: devolve tudo como encontrou.
   await pool.query("alter role analytics_executor nologin password null");
+  // O portão da 8010 devolve o limite do papel ao de vigia_config; aqui ele foi a 4.
+  await pool.query("alter role analytics_executor connection limit 2");
   await pool.query("alter role analytics_executor reset all");
   for (const item of configOriginal) {
     const i = item.indexOf("=");
@@ -121,7 +125,10 @@ describe("8009 — alcance das peças da defesa", () => {
     const r = await pool.query<{ fn: string; definer: boolean; super_dono: boolean; caminho: string[] | null }>(`
       select p.oid::regprocedure::text as fn, p.prosecdef as definer, o.rolsuper as super_dono, p.proconfig as caminho
         from pg_proc p join pg_roles o on o.oid = p.proowner
-       where p.pronamespace = 'analytics_defesa'::regnamespace order by 1`);
+       where p.pronamespace = 'analytics_defesa'::regnamespace
+         and p.oid::regprocedure::text = any($1::text[]) order by 1`,
+      // As da 8010 (o gatilho de login também é SECURITY DEFINER) têm teste próprio.
+      [FUNCOES.map((f) => `analytics_defesa.${f}`)]);
     expect(r.rows.map((x) => x.fn.replace("analytics_defesa.", ""))).toEqual(FUNCOES);
     for (const f of r.rows) {
       expect(f.caminho, f.fn).toEqual(["search_path=pg_catalog, pg_temp"]);
@@ -146,6 +153,13 @@ describe("8009 — alcance das peças da defesa", () => {
 });
 
 describe("8009 — C1 e C2 contra o próprio executor", () => {
+  // A partir daqui os casos precisam de sessões do executor, e o portão da 8010
+  // só as deixa entrar com a defesa pronta. Três sessões ao mesmo tempo no caso
+  // das derrubadas: o limite vai a 4 (o teto que vigia_config aceita).
+  beforeAll(async () => {
+    expect(await prepararPortaoNoHarness(pool, { conexoes: 4 })).toEqual([]);
+  });
+
   it("o executor não desliga temp_file_limit nem o apaga do papel", async () => {
     expect(await configDoExecutor()).toContain("temp_file_limit=256MB");
     const c = conectar("analytics_executor", SENHA_EXECUTOR);
@@ -311,6 +325,8 @@ describe("8009 — C3, o disjuntor", () => {
     await pool.query(`update analytics_defesa.vigia_estado
                          set janela_inicio = null, derrubadas_na_janela = 0, disjuntor_motivo = null, disjuntor_disparado_em = null`);
     await pool.query("update analytics_defesa.vigia_config set disjuntor_ligado = true, disjuntor_derrubadas = 6");
+    // Desde a 8010 o gatilho de login lê o "pronto" da última rodada agendada.
+    await rodadaAgendada(pool);
   };
 
   it("depois de uma queda do servidor (a marca UNLOGGED sumiu) tira o login do executor e derruba as sessões dele", async () => {
@@ -381,8 +397,15 @@ describe("8009 — C3, o disjuntor", () => {
     };
     try {
       await pool.query("update analytics_defesa.vigia_config set disjuntor_ligado = false");
-      expect((await tentar()).disjuntor).toBeNull();
-      expect(await podeEntrar()).toBe(true);
+      const desligado = await tentar();
+      expect(desligado.disjuntor).toBeNull();
+      // Desde a 8010, disjuntor desligado é pendência: quem tira o login é o
+      // portão, não o disjuntor.
+      expect(desligado.bloqueou).toBe(true);
+      expect(desligado.pendencias).toContain("disjuntor_desligado");
+      expect(await podeEntrar()).toBe(false);
+      await rearmar();
+      await pool.query("update analytics_defesa.vigia_config set disjuntor_derrubadas = 2");
       await pool.query("update analytics_defesa.vigia_estado set janela_inicio = null, derrubadas_na_janela = 0");
       await pool.query("update analytics_defesa.vigia_config set disjuntor_ligado = true");
       const v = await tentar();
@@ -434,7 +457,9 @@ describe("8009 — reaplicar não duplica nada", () => {
       join(process.cwd(), "supabase/migrations/20261227120000_8009_analytics_defesa_do_executor.sql"), "utf8");
     const contar = async () => (await pool.query(`
       select (select count(*) from pg_event_trigger where evtname = 'analytics_veto_ddl_do_executor')::int as gatilhos,
-             (select count(*) from pg_proc where pronamespace = 'analytics_defesa'::regnamespace)::int as funcoes,
+             (select count(*) from pg_proc where pronamespace = 'analytics_defesa'::regnamespace
+                 and proname in ('fn_apagar_objetos_grandes_do_executor', 'fn_defesa_estado',
+                                 'fn_veto_ddl_do_executor', 'fn_vigia_executor'))::int as funcoes,
              (select count(*) from pg_class where relnamespace = 'analytics_defesa'::regnamespace and relkind = 'r')::int as tabelas,
              (select count(*) from analytics_defesa.vigia_config)::int as config,
              (select count(*) from analytics_defesa.vigia_estado)::int as estado`)).rows[0];
