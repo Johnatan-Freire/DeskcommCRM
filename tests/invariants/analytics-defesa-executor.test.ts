@@ -52,7 +52,7 @@ const PAPEIS_SEM_ALCANCE = ["anon", "authenticated", "service_role", "analytics_
 
 async function vigiar(): Promise<Record<string, unknown>> {
   const r = await pool.query<{ v: Record<string, unknown> }>("select analytics_defesa.fn_vigia_executor() as v");
-  return r.rows[0].v;
+  return r.rows[0]!.v;
 }
 
 async function configDoExecutor(): Promise<string[]> {
@@ -106,13 +106,13 @@ describe("8009 — alcance das peças da defesa", () => {
       for (const fn of FUNCOES) {
         const f = await pool.query<{ x: boolean }>(
           `select has_function_privilege($1, $2, 'execute') as x`, [papel, `analytics_defesa.${fn}`]);
-        expect(f.rows[0].x, `${papel} → ${fn}`).toBe(false);
+        expect(f.rows[0]!.x, `${papel} → ${fn}`).toBe(false);
       }
       for (const t of ["vigia_config", "vigia_estado", "vigia_marca"]) {
         const t2 = await pool.query<{ x: boolean }>(
           `select has_table_privilege($1, $2, 'select,insert,update,delete,truncate,references,trigger') as x`,
           [papel, `analytics_defesa.${t}`]);
-        expect(t2.rows[0].x, `${papel} → ${t}`).toBe(false);
+        expect(t2.rows[0]!.x, `${papel} → ${t}`).toBe(false);
       }
     }
   });
@@ -134,7 +134,7 @@ describe("8009 — alcance das peças da defesa", () => {
     const t = await pool.query(`select evtevent, evtenabled::text as en from pg_event_trigger
                                  where evtname = 'analytics_veto_ddl_do_executor'`);
     expect(t.rows).toEqual([{ evtevent: "ddl_command_start", en: "O" }]);
-    const e = (await pool.query<{ e: Record<string, unknown> }>("select analytics_defesa.fn_defesa_estado() as e")).rows[0].e;
+    const e = (await pool.query<{ e: Record<string, unknown> }>("select analytics_defesa.fn_defesa_estado() as e")).rows[0]!.e;
     expect(e.c1_disco_temporario).toBe(true);
     expect(e.c2_veto_de_ddl).toBe(true);
     expect(e.c4_limpeza_de_objeto_grande).toBe(true);
@@ -211,8 +211,8 @@ describe("8009 — C3, o vigia", () => {
     try {
       await exec.query("select pg_advisory_lock(727258)");
       await outro.query("select pg_advisory_lock(990001)");
-      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
-      const po = (await outro.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
+      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
+      const po = (await outro.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
       const v = await vigiar();
       expect(v.derrubadas).toBe(1);
       expect(v.motivo).toBe("advisory_lock");
@@ -237,7 +237,7 @@ describe("8009 — C3, o vigia", () => {
     await exec.connect();
     try {
       await exec.query("select pg_advisory_lock(727258)");
-      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
+      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
       await trava.query("begin");
       await trava.query(`lock table analytics_defesa.vigia_config, analytics_defesa.vigia_estado,
                                     analytics_defesa.vigia_marca in access exclusive mode`);
@@ -245,7 +245,7 @@ describe("8009 — C3, o vigia", () => {
       try {
         await chamador.query("set lock_timeout = '2s'");
         const v = (await chamador.query<{ v: Record<string, unknown> }>(
-          "select analytics_defesa.fn_vigia_executor() as v")).rows[0].v;
+          "select analytics_defesa.fn_vigia_executor() as v")).rows[0]!.v;
         expect(v.derrubadas).toBe(1);
         expect(v.motivo).toBe("advisory_lock");
         expect(String(v.erro)).toMatch(/configuração: .*lock timeout/);
@@ -267,14 +267,15 @@ describe("8009 — C3, o vigia", () => {
     const parada = conectar("analytics_executor", SENHA_EXECUTOR);
     const ociosa = conectar("analytics_executor", SENHA_EXECUTOR);
     const outro = conectar(OUTRO, SENHA_OUTRO);
-    for (const c of [longa, parada, ociosa]) c.on("error", () => undefined);
+    for (const c of [longa, parada, ociosa, outro]) c.on("error", () => undefined);
     await Promise.all([longa.connect(), parada.connect(), ociosa.connect(), outro.connect()]);
+    let sonoDoOutro: Promise<unknown> | undefined;
     try {
-      const pid = async (c: pg.Client) => (await c.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
+      const pid = async (c: pg.Client) => (await c.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
       const [pl, pp, poc, pout] = [await pid(longa), await pid(parada), await pid(ociosa), await pid(outro)];
       void longa.query("set statement_timeout = 0").then(() => longa.query("select pg_sleep(30)")).catch(() => undefined);
       await parada.query("begin");
-      void outro.query("select pg_sleep(4)");
+      sonoDoOutro = outro.query("select pg_sleep(4)");
       await new Promise((ok) => setTimeout(ok, 1600));
       const v = await vigiar();
       expect(v.derrubadas).toBe(2);
@@ -282,7 +283,10 @@ describe("8009 — C3, o vigia", () => {
       expect(await viva(pp)).toBe(false);
       expect(await viva(poc)).toBe(true);
       expect(await viva(pout)).toBe(true);
+      // A consulta do outro papel termina por si, sem cancelamento.
+      await expect(sonoDoOutro).resolves.toBeDefined();
     } finally {
+      await sonoDoOutro?.catch(() => undefined);
       await pool.query(`update analytics_defesa.vigia_config
                            set limite_ativa_ms = 4000, limite_ociosa_em_transacao_ms = 5000`);
       for (const c of [longa, parada, ociosa, outro]) await c.end().catch(() => undefined);
@@ -301,7 +305,7 @@ describe("8009 — C3, o vigia", () => {
 
 describe("8009 — C3, o disjuntor", () => {
   const podeEntrar = async () =>
-    (await pool.query<{ l: boolean }>("select rolcanlogin as l from pg_roles where rolname = 'analytics_executor'")).rows[0].l;
+    (await pool.query<{ l: boolean }>("select rolcanlogin as l from pg_roles where rolname = 'analytics_executor'")).rows[0]!.l;
   const rearmar = async () => {
     await pool.query("alter role analytics_executor login");
     await pool.query(`update analytics_defesa.vigia_estado
@@ -316,7 +320,7 @@ describe("8009 — C3, o disjuntor", () => {
     exec.on("error", () => undefined);
     await exec.connect();
     try {
-      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0].p;
+      const pe = (await exec.query<{ p: number }>("select pg_backend_pid() as p")).rows[0]!.p;
       // Na recuperação de queda o Postgres esvazia toda tabela UNLOGGED; aqui o efeito é reproduzido à mão.
       await pool.query("truncate analytics_defesa.vigia_marca");
       const v = await vigiar();
@@ -369,8 +373,8 @@ describe("8009 — C3, o disjuntor", () => {
       const cs = [conectar("analytics_executor", SENHA_EXECUTOR), conectar("analytics_executor", SENHA_EXECUTOR)];
       for (const c of cs) c.on("error", () => undefined);
       await Promise.all(cs.map((c) => c.connect()));
-      await cs[0].query("select pg_advisory_lock(727258)");
-      await cs[1].query("select pg_advisory_lock(990002)");
+      await cs[0]!.query("select pg_advisory_lock(727258)");
+      await cs[1]!.query("select pg_advisory_lock(990002)");
       const v = await vigiar();
       for (const c of cs) await c.end().catch(() => undefined);
       return v;
@@ -398,20 +402,20 @@ describe("8009 — C4, objeto grande", () => {
     let doExecutor: number;
     try {
       await c.query("begin read write");
-      doExecutor = (await c.query<{ o: number }>("select lo_from_bytea(0, '\\x00'::bytea) as o")).rows[0].o;
+      doExecutor = (await c.query<{ o: number }>("select lo_from_bytea(0, '\\x00'::bytea) as o")).rows[0]!.o;
       await c.query("commit");
     } finally {
       await c.end();
     }
     const cliente = await pool.connect();
     try {
-      const doPostgres = (await cliente.query<{ o: number }>("select lo_from_bytea(0, '\\x01'::bytea) as o")).rows[0].o;
+      const doPostgres = (await cliente.query<{ o: number }>("select lo_from_bytea(0, '\\x01'::bytea) as o")).rows[0]!.o;
       // Quem chama tenta apontar a função para o objeto do postgres.
       await cliente.query("create temporary table pg_largeobject_metadata (oid oid, lomowner oid)");
       await cliente.query(
         "insert into pg_largeobject_metadata values ($1, 'analytics_executor'::regrole)", [doPostgres]);
       const n = await cliente.query<{ n: number }>("select analytics_defesa.fn_apagar_objetos_grandes_do_executor() as n");
-      expect(n.rows[0].n).toBe(1);
+      expect(n.rows[0]!.n).toBe(1);
       await cliente.query("drop table pg_temp.pg_largeobject_metadata");
       const sobra = await cliente.query<{ oid: number }>(
         "select oid::int from pg_catalog.pg_largeobject_metadata where oid = any($1::oid[]) order by 1",
