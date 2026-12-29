@@ -25,7 +25,8 @@
     { "id": "planilha", "lane": "protecao", "col": 5, "type": "lib", "label": "Planilha: restrições, listas cortadas, ocultas" },
     { "id": "resposta", "lane": "rota", "col": 5, "type": "api", "label": "/api/v1/analytics/* (JSON; suprimido ≠ zero)" },
     { "id": "auditoria", "lane": "registro", "col": 5, "type": "table", "label": "api_audit_log: analytics.read / analytics.denied" },
-    { "id": "vigia", "lane": "protecao", "col": 3, "type": "worker", "label": "analytics_defesa: veto de DDL, vigia pg_cron 2 s e disjuntor (8009)" }
+    { "id": "vigia", "lane": "protecao", "col": 3, "type": "worker", "label": "analytics_defesa: veto de DDL, vigia pg_cron 2 s e disjuntor (8009)" },
+    { "id": "portao", "lane": "protecao", "col": 2, "type": "database", "label": "portão do executor: pendências, gatilho de login, rede fechada (8010)" }
   ],
   "edges": [
     { "id": "0", "from": "tela", "to": "mcp", "label": "emite token de finalidade analytics" },
@@ -39,6 +40,8 @@
     { "id": "8", "from": "executar", "to": "auditoria", "label": "toda leitura e toda recusa" },
     { "id": "9", "from": "executar", "to": "mcp", "label": "400 com motivo / 403 / 429 / 503 — nunca zero no lugar de erro" },
     { "id": "10", "from": "vigia", "to": "agregar", "label": "derruba sessão do executor fora do padrão da API (lock, > 4 s, ociosa em transação)" },
-    { "id": "11", "from": "vigia", "to": "executar", "label": "disjuntor tira o login do executor: a API responde 503, o CRM segue" }
+    { "id": "11", "from": "vigia", "to": "executar", "label": "disjuntor tira o login do executor: a API responde 503, o CRM segue" },
+    { "id": "12", "from": "vigia", "to": "portao", "label": "grava pendências e batimento agendado; com pendência tira o login" },
+    { "id": "13", "from": "portao", "to": "executar", "label": "recusa a conexão do executor sem defesa pronta: a API responde 503, o CRM segue" }
   ]
 }
