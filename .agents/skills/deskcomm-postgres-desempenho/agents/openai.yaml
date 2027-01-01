@@ -1,0 +1,5 @@
+interface:
+  display_name: "Desempenho de consultas Postgres no DeskcommCRM"
+  short_description: "Consulta lenta, índice, paginação, N+1 ou espera por bloqueio"
+policy:
+  allow_implicit_invocation: true

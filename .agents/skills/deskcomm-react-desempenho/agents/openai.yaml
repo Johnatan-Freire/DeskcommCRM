@@ -1,0 +1,5 @@
+interface:
+  display_name: "Desempenho de React e Next no DeskcommCRM"
+  short_description: "Tela lenta, pacote grande, renderização repetida ou buscas em fila"
+policy:
+  allow_implicit_invocation: true
